@@ -330,9 +330,9 @@ Square and payment records.
       *Progress, 2026-11-10 to 2026-11-28:* step 4 ran again at 21:34:18 UTC on 2026-11-10 and
       step 5 followed at 21:34:57. Step 6: the first real booking came on 2026-11-13 (§5). Step 7:
       on 2026-11-28 Neon showed 54.5 CU-h for 1–28 November (about 65 for a full month), so it
-      stays on Free. Still open: step 1's Treatwell URL check, and step 2: Spend Management is a
-      US$30 on-demand budget that pauses every project at 100% (checked 2026-11-28), and the
-      owner has not chosen.
+      stays on Free. Step 2: Spend Management was a US$30 on-demand budget that paused every
+      project at 100%; with the owner's OK it is US$10, alerts only, since 2026-11-28. Still open:
+      step 1's Treatwell URL check.
 
       Online booking stays open overnight (owner decision 2026-11-08), so step 5 does not have to
       wait for the morning's first feed import. Once booking is on, a **failed** Operations

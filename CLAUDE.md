@@ -37,7 +37,7 @@ Guidance for Claude Code in this repository. This file is the short core. The de
 | DNS | IONOS | `www.harbourhair.co.uk` is canonical; DMARC is live | Domain renewal yearly |
 | Crons | Vercel crons (UTC) | reminders `0 8`, notifications `*/30 8-19`, calendar-sync `*/30` (staff hours only), fresha-watch `*/5 8-19` (15 minutes before opening until closing; on since 2026-10-27, `FRESHA_WATCH_ENABLED`), housekeeping `15 3` | Read `docs/agents/neon-budget.md` before adding one |
 
-**Running cost:** about US$20/month (Vercel Pro; Neon Launch would add about US$7 and Resend Pro US$20, neither bought yet), plus Square's per-payment fees. The recommended Vercel setting is a US$10 spend alert, **alerts only** (pausing would take production offline). Not done: on 2026-11-28 the team's Spend Management budget was US$30 of on-demand spend beyond the included credit, emailing at 50% and 75% and **pausing every project at 100%** (`vercel billing budgets inspect`), and the owner has not chosen. Environment variables: `docs/agents/environment.md`.
+**Running cost:** about US$20/month (Vercel Pro; Neon Launch would add about US$7 and Resend Pro US$20, neither bought yet), plus Square's per-payment fees. Vercel Spend Management: since 2026-11-28 (owner's OK) the team budget is US$10 of on-demand spend beyond the included credit, **alerts only**: emails at 50%, 75% and 100%, and nothing pauses, because pausing would take production offline. Before that it was US$30 with every project pausing at 100%. Check it with `vercel billing budgets inspect`; never switch pausing back on. Environment variables: `docs/agents/environment.md`.
 
 ## 4. Repository structure
 
