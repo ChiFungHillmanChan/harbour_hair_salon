@@ -1,17 +1,20 @@
 # Launch checklist — Harbour Hair Salon
 
-Last verified against production: **2026-11-09** (Admin → Operations, Settings and Integrations,
-`/book` open and closed, `main` @ `665a732`; §3.9). Before that, **2026-11-03**, calendars only. That day Lox was linked to
+Last verified against production: **2026-11-28** (read-only: settings, bookings, payments, emails,
+scheduled jobs and calendar connections in the database; Vercel logs, Web Analytics and billing;
+Neon usage; `main` @ `6e57077`). Before that, **2026-11-09** (Admin → Operations, Settings and
+Integrations, `/book` open and closed, `main` @ `665a732`; §3.9) and **2026-11-03**, calendars only. That day Lox was linked to
 Fresha both ways (§3.3), and the Treatwell and Fresha links and the Vercel logs of the busy feeds
 were checked. The last wider check was on **2026-10-25** (read-only: the Vercel Production variable
 names, `/book` showing the closed notice, `/api/health` up, `main` @ `a0bf849` deployed; then the
 Operations diagnostics, Neon usage and the Square Dashboard for the owner's §3 replies). The full
 read-only check and production-readiness review were on 2026-10-13 (`main` @ `def37c4`).
 
-> **Status:** the public site is live and stable. **Online booking is closed to the public**
-> by configuration (§3). The Square lock in code is open: production credentials were set on
-> 2026-10-18 (§2), so beta testers (Admin → Settings → Beta testers) book and pay real deposits.
-> Public booking was opened on 2026-11-09 at 13:23 and closed again at 13:48 by the owner (§3.9).
+> **Status:** the public site is live and stable. **Online booking is open to the public** since
+> 2026-11-10 at 21:34 UTC (§3.8, §3.9); the Square lock in code has been open since production
+> credentials were set on 2026-10-18 (§2). Before that only beta testers could book; public
+> booking was first opened on 2026-11-09 at 13:23 and closed again at 13:48 by the owner.
+> By 2026-11-28: 3 online bookings by customers, 1 entered by staff, £35 of deposits taken.
 > The 2026-10-13 review's code findings are fixed in the "review follow-ups" release (§1, #62);
 > Square deposits are the second release (§2, #63). Both are live since 2026-10-13.
 >
@@ -30,17 +33,17 @@ Work top to bottom. The order in §3 is **load-bearing**.
 | Area | State |
 |---|---|
 | Tests / `tsc` / lint / audit | All green — 1,284 tests with release 1 and 1,644 with release 2 (1,057 before); CI also replays migrations on PostgreSQL 18 and runs the integration, booking-lifecycle and HTTP suites |
-| Online booking | **CLOSED** — `SiteSettings.bookingEnabled=false`, plus the Square lock. *2026-10-18:* the Square lock is open (production credentials, §2); only beta testers can book. *2026-11-09:* opened at 13:23, closed again by the owner at 13:48, no bookings in between (§3.9) |
+| Online booking | **CLOSED** — `SiteSettings.bookingEnabled=false`, plus the Square lock. *2026-10-18:* the Square lock is open (production credentials, §2); only beta testers can book. *2026-11-09:* opened at 13:23, closed again by the owner at 13:48, no bookings in between (§3.9). *2026-11-10, 21:34 UTC:* **open to the public**, still on 2026-11-28 |
 | Notifications | `NOTIFICATIONS_ENABLED=false` — customers get no booking email yet. *2026-11-08:* `true` on Production, deployed with #97 (§3.5) |
 | Calendar sync | `CALENDAR_SYNC_ENABLED=true`; Fresha inbound OK for all 4 stylists |
 | Fresha outbound confirmed | Funky ✅ Ivan ✅ **Lox ❌ Shania ❌** — blocks the go-live gate **and** staff approvals. *2026-10-18:* Lox's and Shania's "takes bookings" are off in Admin (Shania's switched off that day), so the gate no longer checks them; Lox's gap and Shania's status: §3.3. *2026-11-03:* **Lox ✅**, two-way, and its "takes bookings" is ticked (§3.3). Shania is unchanged: not sold on Fresha |
 | Treatwell | Active stylists `receivesBookings=false` (accepted blind spot: Treatwell has no export feed). *2026-11-03:* Treatwell fetches Funky's, Ivan's and Lox's busy feeds every 5 minutes with 200, and its external blocks for 3–8 November match the website feeds exactly. Its bookings reach the website only as red `TW` copies in HarbourHair, made by staff. Fresha's bookings did not reach Treatwell at all: fixed by Treatwell's own URL (§3.3c) |
 | Housekeeping | `HOUSEKEEPING_ENABLED` unset, so it is **on** since release 1 (it runs unless set to `false`; the privacy notice's retention periods depend on it). First run 03:15 UTC on 2026-10-14; checked before the deploy, production had nothing for it to close or remove (no pending requests, no expired rows) |
-| Operations diagnostics | Last run 2026-09-20, **never passed**. *2026-10-25:* 5 of 6 pass; only Notification delivery fails, as it must until §3.5 (§3.7). *2026-11-09, 12:33:* all 6 pass |
-| Neon | Free plan (100 CU-h/month, overrun **suspends** the database until next month); Oct 1–12 used 17.6 CU-h (~45/month pace); 6-hour restore history. *2026-10-25:* Oct 1–25 used 37.17 CU-h (~47/month pace); the preview database 2.30 (§3.1) |
+| Operations diagnostics | Last run 2026-09-20, **never passed**. *2026-10-25:* 5 of 6 pass; only Notification delivery fails, as it must until §3.5 (§3.7). *2026-11-09, 12:33:* all 6 pass. *2026-11-10, 21:34 UTC:* all pass again, a minute before booking reopened |
+| Neon | Free plan (100 CU-h/month, overrun **suspends** the database until next month); Oct 1–12 used 17.6 CU-h (~45/month pace); 6-hour restore history. *2026-10-25:* Oct 1–25 used 37.17 CU-h (~47/month pace); the preview database 2.30 (§3.1). *2026-11-28:* Nov 1–28 used 54.5 CU-h, about 2.1 a day since booking opened (~65 for a full month) |
 | Crons (UTC) | reminders `0 8` (+ daily ops alert), notifications `*/30 8-19`, calendar-sync `*/30` (staff hours ±15 min), housekeeping `15 3` |
 | Migrations | 22 applied — release 2's deploy added `20261013120000_square_deposits` on 2026-10-13 (additive only; no drift afterwards). The preview database has it too |
-| Accounts | 1 admin, 12 customers |
+| Accounts | 1 admin, 12 customers. *2026-11-28:* 1 admin, 33 customers (14 since booking opened) |
 
 ---
 
@@ -184,6 +187,8 @@ Square and payment records.
       *Owner, 2026-11-08: Neon stays on Free* (this replaces the upgrade above): Nov 1–8 used 12.68
       CU-h, about 48 per 30 days, and about 65 is expected once booking is open, against 100. Going
       over suspends the database, so it is re-measured a week after opening (§3.9 step 7).
+      *2026-11-28:* 54.5 CU-h for 1–28 November, about 2.1 a day since opening (~65 for a full
+      month): it stays on Free.
       *Owner, 2026-10-25:* Neon has no need to move yet: Oct 1–25 used 37.17 CU-h, a pace of about
       47 a month against the free 100 (the preview database used 2.30). Upgrade at public launch,
       in Vercel (Storage → the Neon integration → Settings → Change Configuration). That switches
@@ -282,7 +287,7 @@ Square and payment records.
       `LMDPK9XXXTJEM` is named "FaithArkLtd", 2 Chapel Street, Leeds; the £0.01 refund shows
       "Refund via API", deducted (COMPLETED in the database since 2026-10-19). Square Appointments
       Plus (£29) ended on 2026-10-17 and has no payment method attached.
-- [ ] **3.7 Run Admin → Operations diagnostics LAST.** The report is invalidated by changes to
+- [x] **3.7 Run Admin → Operations diagnostics LAST.** The report is invalidated by changes to
       `EMAIL_FROM`, `EMAIL_REPLY_TO`, `SALON_NOTIFY_EMAIL`, `RESEND_API_KEY`, `CRON_SECRET`,
       `NOTIFICATIONS_ENABLED`, `POSTGRES_URL`, `DATABASE_URL` or the Redis credentials.
       *2026-10-25, 16:06 London:* run as a dry check. Booking email settings, scheduled-job
@@ -291,14 +296,17 @@ Square and payment records.
       failed; no payment needs attention. Run it again after §3.5, less than 24 hours before §3.8.
       *2026-11-09, 12:33 London:* all six pass after §3.5, and no payment needs attention. Left
       unticked because a report only counts for 24 hours: run it again if booking reopens later.
-- [ ] **3.8 Admin → Settings → turn booking on.** Never write `bookingEnabled` straight into the
+      *2026-11-10, 21:34:18 UTC:* all pass again, a minute before §3.8. The 24-hour limit applies
+      only to switching booking on; once on, a **failed** run (or changed settings) closes it.
+- [x] **3.8 Admin → Settings → turn booking on.** Never write `bookingEnabled` straight into the
       database. **First** remove the £0.01 test deposit on "Short Over Ears - Wash, Haircut & Blow
       Dry" (Admin → Services & Pricing → that service → empty "Deposit for this service"; kept on
       purpose for beta testers since 2026-10-18), and decide whether to keep the beta tester list
       (it no longer matters once booking is open to everyone). *Owner, 2026-10-25:* both stay for
       now. *2026-11-09:* the £0.01 test deposit is removed (empty after a reload, so the service
       follows the 50% policy); the beta tester list stays. Booking was switched on at 13:23 and
-      off again at 13:48 at the owner's request.
+      off again at 13:48 at the owner's request. *2026-11-10, 21:34:57 UTC:* switched on by the
+      owner (audit `SETTINGS.UPDATE`); still on when checked on 2026-11-28.
 - [ ] **3.9 Opening day: Monday 2026-11-09** (owner's decision, 2026-11-03). In this order, each
       step confirmed with the owner as it is done:
       1. §3.3c done (Treatwell holds the Treatwell URLs), and Admin → Integrations still passes.
@@ -318,6 +326,13 @@ Square and payment records.
       then. Step 6: while open, `/book` signed out went to sign-in and signed in showed real times
       from 11 November; the one real booking in §5 has not been made. Step 7 counts from the day
       booking really opens.
+
+      *Progress, 2026-11-10 to 2026-11-28:* step 4 ran again at 21:34:18 UTC on 2026-11-10 and
+      step 5 followed at 21:34:57. Step 6: the first real booking came on 2026-11-13 (§5). Step 7:
+      on 2026-11-28 Neon showed 54.5 CU-h for 1–28 November (about 65 for a full month), so it
+      stays on Free. Still open: step 1's Treatwell URL check, and step 2: Spend Management is a
+      US$30 on-demand budget that pauses every project at 100% (checked 2026-11-28), and the
+      owner has not chosen.
 
       Online booking stays open overnight (owner decision 2026-11-08), so step 5 does not have to
       wait for the morning's first feed import. Once booking is on, a **failed** Operations
@@ -383,12 +398,15 @@ Square and payment records.
 
 ## 5. After booking opens — verify, do not assume
 
-- [ ] `/book` signed out → sign-in redirect; signed in → real slots.
+- [x] `/book` signed out → sign-in redirect; signed in → real slots. *2026-11-09:* both seen while open.
 - [ ] One real booking: the salon alert arrives (customers get no "request received" email since
       2026-10-18); admin approval captures the deposit; confirmation email with calendar links;
       Fresha shows the block within ~10 minutes; cancelling 48 hours or more ahead frees the slot
       and refunds (inside 48 hours the deposit is kept).
-- [ ] Watch Neon CU-hours for 48 h (Neon operations log `start_compute` / `suspend_compute`).
+      *2026-11-13 to 11-25:* 3 salon alerts sent, staff approval captured both deposits, 3
+      confirmation emails sent. Not yet seen: the Fresha block, and a cancel 48 hours ahead with a refund.
+- [x] Watch Neon CU-hours for 48 h (Neon operations log `start_compute` / `suspend_compute`).
+      *2026-11-28:* about 2.1 CU-h a day since opening, against 1.7 before (§3.9 step 7).
 
 **Rollback:** Admin → Settings, switch booking off. It fails closed; customers can still cancel.
 
