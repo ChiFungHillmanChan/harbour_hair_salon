@@ -10,7 +10,7 @@ import {
   Preview,
   Row,
   Column,
-} from '@react-email/components';
+} from 'react-email';
 import { HTML_LANG } from '@/i18n/config';
 import { translator } from '@/i18n/messages';
 import type { EmailContent } from '@/app/services/email-content';
