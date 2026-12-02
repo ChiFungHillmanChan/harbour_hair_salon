@@ -1,5 +1,5 @@
 import 'server-only';
-import { render } from '@react-email/components';
+import { render } from 'react-email';
 import { EmailFrame } from '@/components/emails/EmailFrame';
 import { RESET_TOKEN_TTL_MS } from '@/app/lib/password-reset';
 import { createUnsubscribeUrl, UNSUBSCRIBE_TOKEN_TTL_DAYS } from '@/app/lib/unsubscribe-token';

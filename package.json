@@ -52,7 +52,9 @@
       "postcss": "8.5.28",
       "@prisma/config@6.19.3>deepmerge-ts": "8.0.0",
       "source-map-js": "1.2.2",
-      "@prisma/config@6.19.3>effect": "3.22.4"
+      "@prisma/config@6.19.3>effect": "3.22.4",
+      "cross-spawn": "7.1.2",
+      "@typescript-eslint/typescript-estree>minimatch": "11.0.10"
     },
     "auditConfig": {
       "ignoreGhsas": [
@@ -66,35 +68,35 @@
   "dependencies": {
     "@mediapipe/tasks-vision": "^0.10.35",
     "@prisma/client": "6.19.3",
-    "@react-email/components": "^1.0.12",
-    "@upstash/ratelimit": "^2.1.0",
-    "@upstash/redis": "^1.38.4",
+    "@upstash/ratelimit": "^2.2.4",
+    "@upstash/redis": "^1.41.1",
     "@vercel/analytics": "^2.0.1",
-    "@vercel/speed-insights": "^2.0.0",
+    "@vercel/speed-insights": "^2.1.1",
     "bcryptjs": "^3.0.3",
     "date-fns": "^4.4.0",
     "date-fns-tz": "^3.2.0",
-    "jose": "^6.2.12",
-    "next": "16.4.2",
-    "node-ical": "^0.27.2",
-    "otpauth": "^9.5.2",
+    "jose": "^6.2.19",
+    "next": "16.5.0",
+    "node-ical": "^0.27.7",
+    "otpauth": "^9.6.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "resend": "^6.28.1",
+    "react-email": "^6.11.18",
+    "resend": "^6.41.0",
     "server-only": "^0.0.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@tailwindcss/postcss": "^4.3.3",
-    "@types/node": "^24.13.5",
-    "@types/react": "^19.3.0",
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^24.19.4",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "eslint": "^9.39.5",
-    "eslint-config-next": "16.4.2",
+    "eslint": "^9",
+    "eslint-config-next": "16.5.0",
     "prisma": "6.19.3",
-    "sharp": "^0.35.5",
-    "tailwindcss": "^4.3.3",
-    "tsx": "^4.23.13",
-    "typescript": "^5.9.3"
+    "sharp": "^0.35.6",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.15",
+    "typescript": "^6.0.3"
   }
 }

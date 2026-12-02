@@ -13,7 +13,9 @@ import { decodeJwt, SignJWT } from 'jose';
 process.env.SESSION_SECRET = 'test-session-secret-value-32-chars-min';
 
 test('encrypt/decrypt round-trips a session payload', async () => {
-  const token = await encrypt({ userId: 'u1', role: 'ADMIN', sessionVersion: 3, expiresAt: new Date(Date.now() + 1000) });
+  // A minute, not a second: `exp` is rounded down to the whole second, so a 1-second
+  // expiry ran out whenever the suite's load pushed decrypt across a second boundary.
+  const token = await encrypt({ userId: 'u1', role: 'ADMIN', sessionVersion: 3, expiresAt: new Date(Date.now() + 60_000) });
   const payload = await decrypt(token);
   assert.equal(payload?.userId, 'u1');
   assert.equal(payload?.role, 'ADMIN');
@@ -21,7 +23,7 @@ test('encrypt/decrypt round-trips a session payload', async () => {
 });
 
 test('decrypt returns null for a tampered token', async () => {
-  const token = await encrypt({ userId: 'u1', role: 'USER', sessionVersion: 0, expiresAt: new Date(Date.now() + 1000) });
+  const token = await encrypt({ userId: 'u1', role: 'USER', sessionVersion: 0, expiresAt: new Date(Date.now() + 60_000) });
   // Change a character in the MIDDLE of the signature: the last base64url
   // character carries padding bits, so overwriting the tail could leave the
   // signature bytes unchanged (measured: about 1 run in 750).
