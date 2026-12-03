@@ -1473,9 +1473,9 @@
         "slug": "perms"
       },
       "source": {
-        "title": "Perms in Leeds City Centre",
+        "title": "Perm Salon in Leeds | Perms from £157",
         "hero": "Perms",
-        "metaDescription": "Modern perms in Leeds — soft waves, digital perms and traditional curls by Hong Kong trained specialists. Shape assessment and consultation included. Book online.",
+        "metaDescription": "Perms in Leeds city centre from £157 (cold perm, half head) or £242 for a digital hot perm. Hong Kong-trained specialists in soft waves and Asian hair. Book online.",
         "intro": "Modern perms are nothing like the tight curls of the 80s. At Harbour, we use updated techniques — including digital perms — to create soft waves, bouncy curls and movement that actually suits your hair.",
         "overview": [
           "Our perm specialists are Hong Kong trained in techniques that give you movement without the damage or frizz older perms were famous for. We assess hair strength, porosity and length before choosing the right formula and rod size for your desired finish.",
@@ -1520,6 +1520,10 @@
         ],
         "faqs": [
           {
+            "question": "How much does a perm cost?",
+            "answer": "Cold perms start at £157 for half head and £194 for full head. Our Paimore digital hot perm is £242. Hair below the shoulders adds £24. Your stylist confirms the exact price at your consultation."
+          },
+          {
             "question": "How long does a perm take?",
             "answer": "Most perms take between 2 and 3 hours, depending on hair length and the technique used. Your stylist will give you an exact estimate during consultation."
           },
@@ -1538,9 +1542,9 @@
         ]
       },
       "fields": {
-        "title": "列斯市中心電髮服務",
+        "title": "列斯電髮髮型屋｜電髮 £157 起",
         "hero": "電髮",
-        "metaDescription": "列斯時尚電髮——柔和波浪、數碼曲髮及傳統捲髮，由香港培訓的電髮專家主理。包括髮型評估及諮詢。立即網上預約。",
+        "metaDescription": "列斯市中心電髮 £157 起（傳統冷電半頭），數碼曲髮 £242。香港培訓電髮專家，擅長柔和波浪及亞洲髮質。立即網上預約。",
         "intro": "現代電髮與 80 年代的緊密捲髮截然不同。在 Harbour，我們採用新式技術——包括數碼曲髮——打造柔和波浪、富彈性的捲髮，以及真正適合你頭髮的動感。",
         "overview": [
           "我們的電髮專家在香港接受培訓，掌握既能帶來動感、又不會像舊式電髮般損傷頭髮或令頭髮毛躁的技術。我們會先評估髮質強度、多孔性及長度，再為你想要的效果選擇合適的藥水配方及捲棒尺寸。",
@@ -1584,6 +1588,10 @@
           "電髮一般可維持 3–6 個月，視乎髮質及護理而定。"
         ],
         "faqs": [
+          {
+            "question": "電髮收費多少？",
+            "answer": "傳統冷電半頭 £157 起、全頭 £194；Paimore 數碼曲髮 £242。頭髮過肩另加 £24。準確價錢會於諮詢時確認。"
+          },
           {
             "question": "電髮需時多久？",
             "answer": "大部分電髮需時 2 至 3 小時，視乎頭髮長度及所用技術而定。髮型師會在諮詢時給你準確的預計時間。"
@@ -2486,8 +2494,8 @@
         "slug": "how-to-care-for-your-hair-after-a-perm"
       },
       "source": {
-        "title": "How to Care for Your Hair After a Perm",
-        "description": "Perm aftercare guide from Harbour Hair Salon, Leeds. The first 48 hours, weekly routine, product choices and when to book a refresh for longer-lasting waves.",
+        "title": "Perm Aftercare Tips from Our Leeds Hair Salon",
+        "description": "Just had a perm? Don't wash it for 48 hours, avoid tight hair ties for a week and switch to sulphate-free shampoo. Full aftercare routine from our Leeds stylists.",
         "excerpt": "A great perm is only half the work. The other half is the first 48 hours and the routine you build after. Here’s everything you need to know.",
         "authorRole": "Harbour Hair Salon, Leeds",
         "coverAlt": "Waved hair after a professional perm treatment",
@@ -2581,8 +2589,8 @@
         ]
       },
       "fields": {
-        "title": "電髮後如何護理頭髮",
-        "description": "列斯 Harbour Hair Salon 電髮後護理指南：首 48 小時、每星期護理、產品選擇，以及何時預約補做電髮，令波浪更持久。",
+        "title": "電髮後護理：列斯髮型屋專家建議",
+        "description": "剛電完髮？48 小時內請勿洗頭、第一星期避免紮緊頭髮、改用無硫酸鹽洗頭水。列斯電髮專家教你完整護理步驟，讓捲度維持 3–6 個月。",
         "excerpt": "出色的電髮只完成了一半工夫，另一半在於首 48 小時，以及之後建立的護理習慣。以下是你需要知道的一切。",
         "authorRole": "Harbour Hair Salon，列斯",
         "coverAlt": "專業電髮後的波浪髮型",

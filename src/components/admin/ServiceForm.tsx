@@ -75,21 +75,13 @@ export function ServiceForm({ mode, action, service, saved, existingCategories, 
     if (state.status === 'success') clearDraft(draftKey);
   }, [state.status, draftKey]);
 
-  const showSavedBanner = saved || state.status === 'success';
-
   return (
     <form ref={formRef} action={formAction} className="min-w-0 space-y-4 sm:space-y-6">
       {mode === 'edit' && service && <input type="hidden" name="id" value={service.id} />}
 
-      {showSavedBanner && (
+      {saved && state.status === 'idle' && (
         <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 px-4 py-3 rounded text-sm" role="status">
           ✓ {t('serviceForm.saved')}
-        </div>
-      )}
-
-      {state.status === 'error' && (
-        <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded text-sm" role="alert">
-          {state.message}
         </div>
       )}
 
@@ -267,13 +259,23 @@ export function ServiceForm({ mode, action, service, saved, existingCategories, 
         <Link href="/admin/services" className="inline-flex min-h-11 items-center justify-center text-sm font-medium text-zinc-600 hover:text-zinc-900 sm:justify-start">
           ← {t('serviceForm.backToList')}
         </Link>
-        <button
-          type="submit"
-          disabled={pending}
-          className="min-h-11 bg-zinc-900 hover:bg-zinc-800 text-white px-4 sm:px-8 py-3 text-sm sm:uppercase sm:tracking-[0.15em] font-bold transition-colors rounded disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          {pending ? tc('actions.saving') : mode === 'create' ? t('serviceForm.create') : t('serviceForm.saveSettings')}
-        </button>
+        {/* The result sits beside the button: the form is long, and a banner at
+            its top was off-screen when staff pressed Save (2026-12-03). */}
+        <div className="flex flex-col-reverse items-stretch gap-2 sm:flex-row sm:items-center sm:gap-4">
+          {state.status === 'success' && (
+            <p className="text-sm text-emerald-700" role="status">✓ {t('serviceForm.saved')}</p>
+          )}
+          {state.status === 'error' && (
+            <p className="text-sm text-red-700" role="alert">{state.message}</p>
+          )}
+          <button
+            type="submit"
+            disabled={pending}
+            className="min-h-11 bg-zinc-900 hover:bg-zinc-800 text-white px-4 sm:px-8 py-3 text-sm sm:uppercase sm:tracking-[0.15em] font-bold transition-colors rounded disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {pending ? tc('actions.saving') : mode === 'create' ? t('serviceForm.create') : t('serviceForm.saveSettings')}
+          </button>
+        </div>
       </div>
     </form>
   );

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluateDraft, reviewMark, sanitizeFields, type BilingualFields } from './review';
+import { evaluateDraft, inheritPublishedMarks, reviewMark, sanitizeFields, type BilingualFields } from './review';
 
 const faq = (question: string, answer: string) => ({ question, answer });
 
@@ -45,4 +45,27 @@ test('untrusted editor input is reduced to the declared field shapes', () => {
   const cleaned = sanitizeFields('BLOG_POST', { title: 'T', sections: [{ type: 'script', text: 'x' }, { type: 'quote', text: 'Q', attribution: 'Ivan' }, { type: 'list', items: ['a', '', 'b'] }], evil: 'x' });
   assert.deepEqual(cleaned.sections, [{ type: 'quote', text: 'Q', attribution: 'Ivan' }, { type: 'list', items: ['a', 'b'] }]);
   assert.equal('evil' in cleaned, false);
+});
+
+test('a draft that keeps the published text (a price-only change) is publishable without a new check', () => {
+  const published: BilingualFields = { 'en-GB': faq('Q?', 'A.'), 'zh-HK': faq('問？', '答。') };
+  const marks = inheritPublishedMarks('FAQ', published, 3, {});
+  assert.equal(evaluateDraft('FAQ', published, marks).publishable, true);
+});
+
+test('inherited marks are void once either language changes', () => {
+  const published: BilingualFields = { 'en-GB': faq('Q?', 'A.'), 'zh-HK': faq('問？', '答。') };
+  const marks = inheritPublishedMarks('FAQ', published, 3, {});
+  const edited: BilingualFields = { ...published, 'en-GB': faq('Q?', 'A new answer.') };
+  const evaluation = evaluateDraft('FAQ', edited, marks);
+  assert.equal(evaluation.locales['en-GB'].reviewed, false);
+  assert.equal(evaluation.locales['zh-HK'].reviewed, false, 'Chinese was checked against the old English');
+  assert.equal(evaluation.publishable, false);
+});
+
+test('a mark the editor already set is kept, and never-published content inherits nothing', () => {
+  const published: BilingualFields = { 'en-GB': faq('Q?', 'A.'), 'zh-HK': faq('問？', '答。') };
+  const own = { 'en-GB': { selfHash: 'x', otherHash: 'y', at: '2026-12-03T00:00:00.000Z' } };
+  assert.equal(inheritPublishedMarks('FAQ', published, 3, own)['en-GB'], own['en-GB']);
+  assert.deepEqual(inheritPublishedMarks('FAQ', published, 0, {}), {});
 });
