@@ -67,7 +67,10 @@ export async function saveContentDraftAction(type: ContentEntityType, id: string
   if (!('adminId' in checked)) return checked;
   try {
     const state = await prisma.$transaction((tx) => saveDraft(tx, checked.type, checked.id, { fields, shared: sharedFor(checked.type, shared), adminId: checked.adminId }));
-    return { ok: true, state };
+    // Say what happens next: a saved draft changes nothing on the site, and
+    // staff took a silent save for a finished one (2026-12-03).
+    const t = await getActionT('adminContent');
+    return { ok: true, state, message: state.evaluation.publishable ? t('editor.draftSavedReady') : t('editor.draftSavedNeedsCheck') };
   } catch (error) {
     if (error instanceof ContentError) return fail(error.code);
     console.error('saveContentDraftAction failed', error);

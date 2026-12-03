@@ -53,6 +53,25 @@ export function reviewMark(type: ContentEntityType, fields: BilingualFields, loc
   return { selfHash: fingerprint(fields[locale], type), otherHash: fingerprint(fields[other(locale)], type), at: at.toISOString(), by: by ?? null };
 }
 
+/**
+ * The marks a saved draft carries. The live text was checked when it was
+ * published, so each language without a mark of its own inherits one taken
+ * against the published text. A draft that leaves both languages as they are
+ * live (a price-only change) can therefore be published straight away;
+ * editing either language voids the inherited marks through evaluateDraft,
+ * exactly as it voids a fresh one. Before this, a price change needed both
+ * languages re-checked although no word had changed, and the owner's new
+ * price sat in a draft that never went live (2026-12-03).
+ */
+export function inheritPublishedMarks(type: ContentEntityType, published: BilingualFields, revision: number, existing: ReviewMarks): ReviewMarks {
+  if (revision <= 0) return existing;
+  const marks: ReviewMarks = { ...existing };
+  for (const locale of LOCALES) {
+    if (!marks[locale]) marks[locale] = reviewMark(type, published, locale);
+  }
+  return marks;
+}
+
 export function evaluateDraft(type: ContentEntityType, fields: BilingualFields, review: ReviewMarks): DraftEvaluation {
   const locales = {} as Record<Locale, LocaleStatus>;
   for (const locale of LOCALES) {

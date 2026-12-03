@@ -2,7 +2,7 @@ import 'server-only';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { LOCALES, type Locale } from '@/i18n/config';
 import { CONTENT_FIELDS, englishFieldsFromRow, rowFromEnglishFields, type ContentEntityType, type ContentFields } from './fields';
-import { evaluateDraft, reviewMark, sanitizeFields, type BilingualFields, type DraftEvaluation, type ReviewMarks } from './review';
+import { evaluateDraft, inheritPublishedMarks, reviewMark, sanitizeFields, type BilingualFields, type DraftEvaluation, type ReviewMarks } from './review';
 
 /**
  * Draft → publish for the site's own translatable content.
@@ -94,8 +94,10 @@ export async function getEditorState(db: Db, type: ContentEntityType, id: string
   ]);
   const working = draft ? normalizeBilingual(type, parseJson(draft.fieldsJson, {})) : published;
   // Without a draft the published text is by definition the checked text.
+  // A draft saved before inheritPublishedMarks existed (2026-12-03) gets the
+  // same inherited marks here, so it is judged exactly as a new save would be.
   const review: ReviewMarks = draft
-    ? parseJson<ReviewMarks>(draft.reviewJson, {})
+    ? inheritPublishedMarks(type, published, revision, parseJson<ReviewMarks>(draft.reviewJson, {}))
     : Object.fromEntries(revision > 0 ? LOCALES.map((locale) => [locale, reviewMark(type, published, locale)]) : []);
   return {
     entityType: type,
@@ -118,7 +120,8 @@ function normalizeBilingual(type: ContentEntityType, input: unknown): BilingualF
 
 /**
  * Save both languages as one draft. Marks survive only for a language whose
- * text (and whose counterpart) did not change — see review.ts.
+ * text (and whose counterpart) did not change; a language still as published
+ * counts as checked (inheritPublishedMarks) — see review.ts.
  */
 export async function saveDraft(
   db: Db,
@@ -126,10 +129,10 @@ export async function saveDraft(
   id: string,
   input: { fields: unknown; shared?: SharedFields; adminId: string | null },
 ): Promise<EditorState> {
-  const { revision } = await publishedState(db, type, id);
+  const { revision, published } = await publishedState(db, type, id);
   const fields = normalizeBilingual(type, input.fields);
   const existing = await db.contentDraft.findUnique({ where: { entityType_entityId: { entityType: type, entityId: id } } });
-  const review = existing ? parseJson<ReviewMarks>(existing.reviewJson, {}) : {};
+  const review = inheritPublishedMarks(type, published, revision, existing ? parseJson<ReviewMarks>(existing.reviewJson, {}) : {});
   const data = {
     fieldsJson: JSON.stringify(fields),
     reviewJson: JSON.stringify(review),
@@ -172,10 +175,10 @@ export type PublishHooks = {
 export async function publishDraft(db: Db, type: ContentEntityType, id: string, adminId: string | null, hooks: PublishHooks = {}): Promise<{ revision: number }> {
   const draft = await db.contentDraft.findUnique({ where: { entityType_entityId: { entityType: type, entityId: id } } });
   if (!draft) throw new ContentError('NO_DRAFT');
-  const { revision } = await publishedState(db, type, id);
+  const { revision, published } = await publishedState(db, type, id);
   if (draft.baseRevision !== revision) throw new ContentError('CONFLICT');
   const fields = normalizeBilingual(type, parseJson(draft.fieldsJson, {}));
-  const review = parseJson<ReviewMarks>(draft.reviewJson, {});
+  const review = inheritPublishedMarks(type, published, revision, parseJson<ReviewMarks>(draft.reviewJson, {}));
   if (!evaluateDraft(type, fields, review).publishable) throw new ContentError('NOT_READY');
   const next = revision + 1;
   await writePublished(db, type, id, fields, next, adminId);
