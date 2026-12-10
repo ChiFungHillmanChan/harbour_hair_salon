@@ -45,7 +45,7 @@ CREATE TABLE "AppointmentItem" (
 -- CreateTable
 CREATE TABLE "AppointmentPayment" (
     "id" TEXT NOT NULL,
-    "appointmentId" TEXT NOT NULL,
+    "appointmentId" TEXT,
     "amountPence" INTEGER NOT NULL,
     "method" TEXT NOT NULL,
     "note" TEXT,
@@ -135,7 +135,7 @@ ALTER TABLE "AppointmentItem" ADD CONSTRAINT "AppointmentItem_appointmentId_fkey
 ALTER TABLE "AppointmentItem" ADD CONSTRAINT "AppointmentItem_serviceId_fkey" FOREIGN KEY ("serviceId") REFERENCES "Service"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "AppointmentPayment" ADD CONSTRAINT "AppointmentPayment_appointmentId_fkey" FOREIGN KEY ("appointmentId") REFERENCES "Appointment"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "AppointmentPayment" ADD CONSTRAINT "AppointmentPayment_appointmentId_fkey" FOREIGN KEY ("appointmentId") REFERENCES "Appointment"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "TreatmentRecord" ADD CONSTRAINT "TreatmentRecord_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;

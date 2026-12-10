@@ -35,10 +35,10 @@ for (const provider of PROVIDERS) {
     assert.match(refund, /SQUARE_DASHBOARD/);
   });
 
-  test(`${provider}: the new models exist; bill lines and salon payments go with their appointment`, () => {
+  test(`${provider}: the new models exist; bill lines go with their appointment, salon payments outlive it`, () => {
     for (const model of ['AppointmentItem', 'AppointmentPayment', 'TreatmentRecord', 'TreatmentMedia', 'EmailVerificationCode']) block(schema, model);
     assert.match(block(schema, 'AppointmentItem'), /appointment\s+Appointment\s+@relation\(fields: \[appointmentId\], references: \[id\], onDelete: Cascade\)/);
-    assert.match(block(schema, 'AppointmentPayment'), /appointment\s+Appointment\s+@relation\(fields: \[appointmentId\], references: \[id\], onDelete: Cascade\)/);
+    assert.match(block(schema, 'AppointmentPayment'), /appointment\s+Appointment\? @relation\(fields: \[appointmentId\], references: \[id\], onDelete: SetNull\)/);
     assert.match(block(schema, 'TreatmentMedia'), /\n\s+storageKey\s+String\s+@unique/);
     assert.match(block(schema, 'TreatmentMedia'), /\n\s+status\s+String\s+@default\("PENDING"\)/);
   });

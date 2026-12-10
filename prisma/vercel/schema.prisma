@@ -847,8 +847,8 @@ model AppointmentItem {
 /// knows Square deposits otherwise. A mistake is voided, never deleted.
 model AppointmentPayment {
   id            String      @id @default(cuid())
-  appointmentId String
-  appointment   Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  appointmentId String? /// Null once its booking is gone (GDPR erasure): the money record outlives it, like PaymentAttempt (decision 2026-12-10).
+  appointment   Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
   amountPence   Int
   method        String // CASH | CARD_TERMINAL | BANK_TRANSFER | OTHER
   note          String?

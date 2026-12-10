@@ -47,7 +47,7 @@ CREATE TABLE [dbo].[AppointmentItem] (
 -- CreateTable
 CREATE TABLE [dbo].[AppointmentPayment] (
     [id] NVARCHAR(1000) NOT NULL,
-    [appointmentId] NVARCHAR(1000) NOT NULL,
+    [appointmentId] NVARCHAR(1000),
     [amountPence] INT NOT NULL,
     [method] NVARCHAR(1000) NOT NULL,
     [note] NVARCHAR(1000),
@@ -131,7 +131,7 @@ ALTER TABLE [dbo].[AppointmentItem] ADD CONSTRAINT [AppointmentItem_appointmentI
 ALTER TABLE [dbo].[AppointmentItem] ADD CONSTRAINT [AppointmentItem_serviceId_fkey] FOREIGN KEY ([serviceId]) REFERENCES [dbo].[Service]([id]) ON DELETE NO ACTION ON UPDATE NO ACTION;
 
 -- AddForeignKey
-ALTER TABLE [dbo].[AppointmentPayment] ADD CONSTRAINT [AppointmentPayment_appointmentId_fkey] FOREIGN KEY ([appointmentId]) REFERENCES [dbo].[Appointment]([id]) ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE [dbo].[AppointmentPayment] ADD CONSTRAINT [AppointmentPayment_appointmentId_fkey] FOREIGN KEY ([appointmentId]) REFERENCES [dbo].[Appointment]([id]) ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE [dbo].[TreatmentRecord] ADD CONSTRAINT [TreatmentRecord_userId_fkey] FOREIGN KEY ([userId]) REFERENCES [dbo].[User]([id]) ON DELETE CASCADE ON UPDATE CASCADE;
