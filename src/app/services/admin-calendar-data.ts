@@ -16,6 +16,9 @@ import type { DiaryKind } from './google-diary-classify';
 import { DEFAULT_LOCALE, type Locale } from '@/i18n/config';
 import { loadPublishedTranslations, overlay } from './content/translations';
 import type { ContentFields } from './content/fields';
+import { replyDeadline } from '@/app/lib/pending-reply';
+import { ONLINE_REQUEST_ALERT_SUFFIX } from './request-lapse-notice';
+import { readPendingResponseHours } from './pending-reply-deadline';
 
 // The service's CURRENT price is deliberately not selected: an appointment
 // shows only the price recorded when it was booked (unknown when none was).
@@ -93,7 +96,9 @@ function serializeDialogService({ price, offering, ...row }: DialogServiceRow, s
 export type CalendarDialogService = ReturnType<typeof serializeDialogService>;
 
 const pendingSelect = {
-  id: true, date: true, status: true,
+  id: true, date: true, status: true, createdAt: true,
+  // Its version-0 salon alert: a request the customer sent online, which has a reply deadline (2026-12-10).
+  notifications: { where: { eventKey: { endsWith: ONLINE_REQUEST_ALERT_SUFFIX } }, select: { id: true }, take: 1 },
   user: { select: { name: true } },
   stylist: { select: { name: true } },
   service: { select: { name: true } },
@@ -101,8 +106,10 @@ const pendingSelect = {
 } satisfies Prisma.AppointmentSelect;
 type PendingRow = Prisma.AppointmentGetPayload<{ select: typeof pendingSelect }>;
 
-function serializePending({ paymentAttempt, date, ...row }: PendingRow) {
-  return { ...row, date: date.toISOString(), deposit: depositView(paymentAttempt) };
+function serializePending({ paymentAttempt, date, createdAt, notifications, ...row }: PendingRow, replyHours: number | null) {
+  // When staff must answer by; null for a staff pencil-in (never lapses early) or an unreadable setting.
+  const replyBy = replyHours !== null && notifications.length > 0 ? replyDeadline({ createdAt, date }, replyHours).toISOString() : null;
+  return { ...row, date: date.toISOString(), deposit: depositView(paymentAttempt), replyBy };
 }
 export type PendingAppointment = ReturnType<typeof serializePending>;
 
@@ -142,6 +149,7 @@ export async function getAdminCalendarData(query: CalendarQuery & { pending?: st
   const cursor = dateCursor(query.pending);
   // The views whose bookings open the dialog, which shows the customer's phone and email.
   const contactView = view === 'day' || view === 'week';
+  const replyHoursRead = readPendingResponseHours(prisma);
   const [appointments, todayStats, syncCoverage, stylists, busyBlocks, diaryRows, pendingRows, pendingCount, monthCounts, services, rescheduleRows] = await Promise.all([
     view === 'year' ? Promise.resolve([]) : prisma.appointment.findMany({
       where: { date: range },
@@ -189,6 +197,7 @@ export async function getAdminCalendarData(query: CalendarQuery & { pending?: st
     loadPublishedTranslations(prisma, 'SERVICE_OFFERING', services.flatMap((row) => row.offeringId ? [row.offeringId] : []), locale),
   ]);
   const page = pendingRows.slice(0, 25);
+  const replyHours = await replyHoursRead;
   return {
     dateStr, view, todayStats, syncCoverage, stylists, pendingCount, monthCounts, loadedAt: new Date().toISOString(),
     services: services.map((row) => serializeDialogService(row, serviceTranslations.get(row.id), row.offeringId ? offeringTranslations.get(row.offeringId) : undefined)),
@@ -198,7 +207,7 @@ export async function getAdminCalendarData(query: CalendarQuery & { pending?: st
     diaryEntries: diaryRows.map(({ stylistIdsJson, kind, start, end, ...row }) => ({
       ...row, kind: kind as DiaryKind, stylistIds: parseDiaryStylistIds(stylistIdsJson), start: start.toISOString(), end: end.toISOString(),
     })),
-    pendingAppointments: page.map(serializePending),
+    pendingAppointments: page.map((row) => serializePending(row, replyHours)),
     pendingNext: pendingRows.length > 25 ? encodeDateCursor(page[page.length - 1]) : null,
     pendingHasPrevious: Boolean(cursor),
     rescheduleRequests: rescheduleRows.filter((row) => row.rescheduleRequestedDate && row.rescheduleRequestedAt).map((row) => ({

@@ -5,6 +5,7 @@ import prisma from '@/app/lib/prisma';
 import { enqueueAppointmentNotification, dispatchPendingNotifications } from './notification-outbox-service';
 import { lapseExpiredRescheduleRequests } from './reschedule-request-lapse';
 import { lapseStartedPendingRequests } from './pending-request-lapse';
+import { readPendingResponseHours, remindPendingRequestsAwaitingReply } from './pending-reply-deadline';
 import { reminderWindowEnd, reviewWindow } from '@/app/api/cron/reminders/reminder-window';
 import { isReminderDueAfterConfirmation, isReminderWanted } from '@/app/lib/booking-constants';
 import { isRetiredCustomerEmailKind } from './email-content';
@@ -78,12 +79,28 @@ export async function runNotificationCron(name: 'notifications' | 'reminders') {
     }
     // Booking requests nobody confirmed before their time came: close them the
     // same way, also before this run's dispatch, and just as non-blocking.
+    // …and online requests nobody answered within the salon's reply deadline
+    // (owner decision 2026-12-10; null when the setting cannot be read: the
+    // deadline then waits for a run that can read it).
+    const replyHours = await readPendingResponseHours();
     let requestLapse = { lapsed: 0, failed: 0 };
     try {
-      requestLapse = await lapseStartedPendingRequests(now);
+      requestLapse = await lapseStartedPendingRequests(now, { replyHours });
     } catch (error) {
       console.error('Booking-request lapse step failed:', error instanceof Error ? error.name : 'unknown');
       requestLapse = { lapsed: 0, failed: 1 };
+    }
+    // One reminder to the salon per request still unanswered halfway to its
+    // deadline, after the lapses (a request just closed is not reminded) and
+    // before this run's dispatch. Just as non-blocking.
+    let replyReminders = { reminded: 0, failed: 0 };
+    if (replyHours !== null) {
+      try {
+        replyReminders = await remindPendingRequestsAwaitingReply(now, replyHours);
+      } catch (error) {
+        console.error('Booking-request reply reminder step failed:', error instanceof Error ? error.name : 'unknown');
+        replyReminders = { reminded: 0, failed: 1 };
+      }
     }
     const { start, end } = reviewWindow(now);
     let queued = 0;
@@ -140,6 +157,7 @@ export async function runNotificationCron(name: 'notifications' | 'reminders') {
     const delivery = await dispatchPendingNotifications({ budgetMs: Math.max(0, 45_000 - (Date.now() - started)), limit: 30 });
     const result = {
       queued, scanned, remindersNotWanted, lapsed: lapse.lapsed, lapseFailed: lapse.failed, requestsLapsed: requestLapse.lapsed, requestLapseFailed: requestLapse.failed,
+      replyReminders: replyReminders.reminded, replyReminderFailed: replyReminders.failed,
       ...delivery, deferred: delivery.deferred + deferred, durationMs: Date.now() - started,
     };
     await prisma.backgroundJobState.update({ where: { name }, data: {

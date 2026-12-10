@@ -313,6 +313,7 @@ const adminOps = {
         REQUEST_LAPSED: 'Booking request lapsed',
         LATE_CANCELLED: 'Late arrival — cancelled',
         SALON_ALERT: 'Salon alert',
+        SALON_REPLY_REMINDER: 'Reply reminder (salon)',
         CONFIRMATION: 'Confirmation',
         CANCELLATION: 'Cancellation',
         RESCHEDULE: 'Reschedule',

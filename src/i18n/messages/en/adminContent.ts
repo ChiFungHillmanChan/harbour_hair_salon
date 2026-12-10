@@ -461,6 +461,8 @@ const adminContent = {
       paymentsLocked: '<strong>Online booking is locked until Square production credentials are configured.</strong> Online booking requests take a card deposit through Square, so this switch cannot be turned on before then; Square sandbox (test) credentials never open the live site. Customers can still book by phone and on the marketplaces below.',
       offWarning: '<strong>Booking is currently OFF.</strong> Before switching it on, set your <hours>opening hours</hours> — and if any marketplace below is still selling the same chairs, check <integrations>Integrations</integrations> first: without two-way calendar sync the same slot can be sold twice.',
       betaHelp: 'While online booking is closed, these signed-in accounts can still book online, with card deposits. One email per line, up to {max}. Their booking emails are sent even while booking emails are switched off. Everyone else still sees the page with the salon phone number and the Fresha / Treatwell links.',
+      /** {min}/{max}: PENDING_RESPONSE_HOURS_MIN/MAX (lib/pending-reply.ts). Owner decision 2026-12-10. */
+      replyHoursHelp: 'An online request nobody confirms or declines within this many hours (real hours, nights and weekends included; {min}–{max}) lapses: the customer is emailed, the time is freed and any card hold is released. The salon gets one reminder email halfway. The check runs at 03:15 UTC and every half hour from 08:00 to 19:30 UTC, so a deadline that passes overnight lapses at the next check. Requests you pencil in yourself never lapse early. Customers see this number on the booking page and the booking terms.',
       betaPaymentsLocked: 'Beta booking also needs Square production credentials: until they are configured, beta testers see the closed page like everyone else.',
     },
     deposits: {
@@ -519,6 +521,7 @@ const adminContent = {
       freshaUrl: 'Fresha URL',
       booksyUrl: 'Booksy URL',
       salonNotificationLocale: 'Salon notification email language',
+      pendingResponseHours: 'Reply to booking requests within (hours)',
       depositPercent: 'Deposit (% of the price)',
       depositMinimumServicePence: 'Minimum service price for a deposit (£)',
       bookingBetaEmails: 'Beta testers',
@@ -531,6 +534,7 @@ const adminContent = {
       PHONE: 'Phone can only contain digits, spaces and + - ( )',
       LOCALE: 'Choose English or Traditional Chinese.',
       DEPOSIT_PERCENT: 'Enter a whole number from 0 to 100.',
+      RESPONSE_HOURS: 'Enter a whole number of hours from {min} to {max}.',
       MONEY: 'Enter an amount in pounds, e.g. 30 or 30.50.',
       BETA_EMAIL: '“{email}” is not a valid email address.',
       BETA_PLACEHOLDER: '“{email}” is a walk-in or erased placeholder, not a real email address.',

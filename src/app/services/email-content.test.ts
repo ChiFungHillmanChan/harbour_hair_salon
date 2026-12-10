@@ -658,3 +658,32 @@ test('a move asked for less than 48 hours before the booking says its deposit st
   const plain = appointmentEmailContent('RESCHEDULE', moved, 'en-GB', { oldDate: requestedDate });
   assert.ok(!plain.footnotes.some((line) => /non-refundable/.test(line)), 'an ordinary move says nothing about the deposit');
 });
+
+// Reply deadline (owner decision 2026-12-10).
+for (const locale of ['en-GB', 'zh-HK'] as const) {
+  test(`a request lapsed at the reply deadline says the salon could not confirm in time and nothing was charged (${locale})`, () => {
+    const held = { ...appointment, deposit: { amountPence: 2000, status: 'AUTHORIZED' } };
+    const lapsed = appointmentEmailContent('REQUEST_LAPSED', held, locale, { depositOutcome: 'RELEASED', replyDeadline: true });
+    const t = translator(locale, 'emails');
+    assert.match(lapsed.intro, locale === 'en-GB' ? /couldn’t confirm .* in time.*Nothing was charged.*book again/ : /未能及時確認.*並沒有扣款.*再次預約/);
+    assert.equal(lapsed.footnotes[0], t('deposit.released', { amount: '£20.00' }), 'the released hold, as before');
+    assert.match(lapsed.cta!.href, /\/book$/);
+    // Without the flag the wording is unchanged.
+    assert.notEqual(appointmentEmailContent('REQUEST_LAPSED', held, locale, { depositOutcome: 'RELEASED' }).intro, lapsed.intro);
+  });
+
+  test(`the staff reply reminder names the deadline and goes to the salon (${locale})`, () => {
+    assert.equal(isSalonEmailKind('SALON_REPLY_REMINDER'), true);
+    const replyBy = new Date('2026-08-01T07:30:00.000Z'); // 08:30 London
+    const content = appointmentEmailContent('SALON_REPLY_REMINDER', appointment, locale, { replyBy });
+    assert.equal(content.greeting, null);
+    assert.match(content.subject, /08:30/);
+    const text = renderPlainText(content);
+    assert.match(text, /08:30/);
+    assert.ok(text.includes('07000 000000'), 'the customer’s phone, to call them');
+    assert.equal(content.details.at(-1)?.label, translator(locale, 'emails')('labels.replyBy'));
+    assert.match(content.cta!.href, /\/admin$/);
+    assert.equal(calendarMethodFor('SALON_REPLY_REMINDER'), null, 'no calendar file');
+    assert.throws(() => appointmentEmailContent('SALON_REPLY_REMINDER', appointment, locale), /reply deadline/);
+  });
+}

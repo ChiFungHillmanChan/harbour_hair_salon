@@ -5,7 +5,8 @@ import { hasAppointmentEnded } from '@/app/lib/appointment-timing';
 import { runSerializableWithRetry } from './booking-service';
 import { linkedDepositSelect, planDepositForClosing, releaseDepositHold, settleDepositBeforeClosing, submitDepositRefund } from './deposit-lifecycle';
 import { enqueueAppointmentNotification } from './notification-outbox-service';
-import { isRequestLapseNoticeDue, readSalonPhoneForLapseNotice } from './request-lapse-notice';
+import { isRequestLapseNoticeDue, onlineRequestAlertKey, onlineRequestFilter, readSalonPhoneForLapseNotice } from './request-lapse-notice';
+import { isReplyWindowOver } from '@/app/lib/pending-reply';
 import { invalidateStylistIcalFeedFromCron } from './stylist-ical-cache';
 import { changedTreatwellSyncStatus, getTreatwellApiConfiguration } from './treatwell-api';
 
@@ -108,6 +109,21 @@ const AFTER_COMMIT_BUDGET_MS = 15_000;
  * throws is logged and skipped (it stays due and is retried next run); a
  * failed salon-phone read only drops the phone callout.
  *
+ * Reply deadline (owner decision 2026-12-10, `replyHours` =
+ * SiteSettings.pendingResponseHours, read by the caller from the live row): a
+ * request the customer sent online (its version-0 salon alert) that staff
+ * have not answered `replyHours` after it was made lapses at once while its
+ * time is still ahead (isReplyWindowOver) — through the same transaction,
+ * hold release, busy-feed drop and REQUEST_LAPSED email (`replyDeadline`
+ * wording) as above. A staff pencil-in never has that alert, so it never
+ * lapses early. A deposit taken (or being taken) keeps the rule above. A
+ * request whose start comes before its deadline is left to the end-of-visit
+ * rule (its customer may be in the chair). Without `replyHours` (the setting
+ * could not be read) only the rules above apply. Staff may still confirm a
+ * request past its deadline until a run closes it: the crons run at 03:15
+ * UTC (housekeeping) and every half hour 08:00–19:30 UTC, so a deadline that
+ * passes overnight lapses at 03:15 or from 08:00.
+ *
  * Runs in the notifications cron and the daily housekeeping cron, so requests
  * still lapse while email sending is switched off (the emails then wait in the
  * outbox like every other kind); only housekeeping passes `takenDeposits`.
@@ -116,12 +132,13 @@ const AFTER_COMMIT_BUDGET_MS = 15_000;
  */
 export async function lapseStartedPendingRequests(
   now: Date,
-  options: { takenDeposits?: boolean; limit?: number } = {},
+  options: { takenDeposits?: boolean; limit?: number; replyHours?: number | null } = {},
 ): Promise<{ lapsed: number; failed: number }> {
   const limit = options.limit ?? 50;
   const takenDeposits = options.takenDeposits === true;
   /** A request with money in flight lapses only once its appointment ended by this instant. */
   const takenCutoff = new Date(now.getTime() - TAKEN_DEPOSIT_LAPSE_GRACE_MS);
+  const replyHours = options.replyHours ?? null;
   const due = await prisma.appointment.findMany({
     where: {
       status: 'PENDING',
@@ -129,6 +146,8 @@ export async function lapseStartedPendingRequests(
         { date: { lte: now } },
         { paymentAttempt: { is: { status: 'AUTHORIZED', delayedUntil: { lte: now } } } },
         { paymentAttempt: { is: { status: { in: ['EXPIRED', 'VOIDED'] } } } },
+        // Online requests past their reply deadline while still ahead (re-checked per row).
+        ...(replyHours ? [{ date: { gt: now }, createdAt: { lte: new Date(now.getTime() - replyHours * 3_600_000) }, notifications: onlineRequestFilter }] : []),
       ],
       NOT: { paymentAttempt: { is: { status: { in: MONEY_IN_FLIGHT } } } },
     },
@@ -195,8 +214,13 @@ export async function lapseStartedPendingRequests(
         // …or this site released it (VOIDED): either way it can never be confirmed now.
         const holdGone = holdExpired || deposit?.status === 'VOIDED';
         const ended = hasAppointmentEnded(current.date, current.durationAtBooking ?? current.service.duration, now);
+        // Unanswered past the salon's reply deadline, time still ahead, and sent
+        // online by the customer (a staff pencil-in has no version-0 alert).
+        const replyLapsed = !ended && !holdGone && deposit?.status !== 'CAPTURED' && replyHours !== null
+          && isReplyWindowOver(current, replyHours, now)
+          && (await tx.notificationDelivery.findUnique({ where: { eventKey: onlineRequestAlertKey(id) }, select: { id: true } })) !== null;
         // (A taken deposit, CAPTURED, is never "gone": its request closes only once ended.)
-        if (!ended && !holdGone) return null;
+        if (!ended && !holdGone && !replyLapsed) return null;
         const api = getTreatwellApiConfiguration();
         const closed = await tx.appointment.updateMany({
           where: { id, status: 'PENDING', date: current.date },
@@ -230,10 +254,13 @@ export async function lapseStartedPendingRequests(
             ...(money.outcome ? { depositOutcome: money.outcome } : {}),
             // Closed for its hold while the requested time is still ahead.
             ...(holdGone && !ended ? { holdExpired: true } : {}),
+            // Closed at the salon's reply deadline.
+            ...(replyLapsed ? { replyDeadline: true } : {}),
           })
           : null;
         await appendAuditEvent({ actorUserId: null, action: 'APPOINTMENT.LAPSED', targetType: 'Appointment', targetId: id, metadata: {
           from: 'PENDING', to: 'CANCELLED', start: current.date.toISOString(), notified: Boolean(queued),
+          ...(replyLapsed ? { reason: 'REPLY_DEADLINE', replyHours } : {}),
           ...(deposit ? { deposit: holdExpired ? 'EXPIRED' : money.outcome, depositPence: deposit.amountPence } : {}),
         } }, tx);
         return { release: money.releaseAttemptId, refund: money.refundId };

@@ -51,6 +51,8 @@ type FixtureRow = {
   serviceDuration?: number;
   /** The request's card deposit. */
   deposit?: { status: string; delayedUntil: Date | null; amountPence?: number; updatedAt?: Date };
+  /** When the request was made (an hour before `now` by default): the reply deadline counts from it. */
+  createdAt?: Date;
 };
 
 const SANDBOX = { environment: 'sandbox', accessToken: 'sandbox-token', applicationId: 'sandbox-sq0idb-fixture', locationId: 'fixture-location', webhookSignatureKey: 'key', webhookNotificationUrl: 'https://example.test/api/webhooks/square' };
@@ -76,7 +78,7 @@ function fixture(rows: FixtureRow[], hooks: Hooks = {}) {
     id: row.id, status: row.status ?? 'PENDING', date: row.date, notificationVersion: 0,
     treatwellBookingId: row.treatwellBookingId ?? null, treatwellSyncStatus: 'NOT_REQUIRED', treatwellSyncError: null,
     rescheduleRequestedDate: null, rescheduleRequestedAt: null, priceAtBooking: null,
-    durationAtBooking: row.durationAtBooking === undefined ? 60 : row.durationAtBooking, notes: null,
+    durationAtBooking: row.durationAtBooking === undefined ? 60 : row.durationAtBooking, notes: null, createdAt: row.createdAt ?? minutes(-60),
     user: { email: row.email ?? `${row.id}@example.test`, name: 'Amy', phone: null },
     stylist: { name: 'Ivan', treatwellExternalId: null }, service: { id: 'svc', name: 'Cut', price: 40, duration: row.serviceDuration ?? 60, treatwellExternalId: null },
   }));
@@ -90,20 +92,27 @@ function fixture(rows: FixtureRow[], hooks: Hooks = {}) {
   const refunds: RefundRow[] = [];
   const attemptFor = (appointmentId: string) => attempts.find((attempt) => attempt.appointmentId === appointmentId);
   const withDeposit = (row: Row) => ({ ...structuredClone(row), paymentAttempt: structuredClone(attemptFor(row.id) ?? null) });
-  /** The candidate query's shape: status, `date.lte`, OR, NOT and the deposit relation. */
-  const rowMatches = (row: Row, where: Record<string, unknown>): boolean => Object.entries(where).every(([key, condition]) => {
-    if (key === 'OR') return (condition as Record<string, unknown>[]).some((alternative) => rowMatches(row, alternative));
-    if (key === 'NOT') return !rowMatches(row, condition as Record<string, unknown>);
-    if (key === 'paymentAttempt') return attemptMatches(attemptFor(row.id), (condition as { is: Record<string, unknown> }).is);
-    if (key === 'date') return row.date <= (condition as { lte: Date }).lte;
-    return row[key] === condition;
-  });
   // What an online request queued when it was made (see FixtureRow.announced).
   const deliveries = rows.filter((row) => row.announced).map((row) => {
     const [version, kind] = row.announced === 'legacy' ? [0, 'REQUEST_RECEIVED'] : row.announced === 'moved-pencil-in' ? [1, 'SALON_ALERT'] : [0, 'SALON_ALERT'];
     return { id: `n-${row.id}`, eventKey: `appointment/${row.id}/${version}/${kind}`, appointmentId: row.id, kind };
   });
-  const enqueued: { id: string; kind: string; version: number; salonPhone?: string; depositOutcome?: string; holdExpired?: boolean; deposit?: unknown }[] = [];
+  /** A date filter as the queries write them: `lte` or `gt`. */
+  const dateMatches = (value: unknown, condition: { lte?: Date; gt?: Date }) => value instanceof Date
+    && (condition.lte === undefined || value <= condition.lte) && (condition.gt === undefined || value > condition.gt);
+  /** The candidate query's shape: status, dates, OR, NOT, the deposit relation and the online-request alert. */
+  const rowMatches = (row: Row, where: Record<string, unknown>): boolean => Object.entries(where).every(([key, condition]) => {
+    if (key === 'OR') return (condition as Record<string, unknown>[]).some((alternative) => rowMatches(row, alternative));
+    if (key === 'NOT') return !rowMatches(row, condition as Record<string, unknown>);
+    if (key === 'paymentAttempt') return attemptMatches(attemptFor(row.id), (condition as { is: Record<string, unknown> }).is);
+    if (key === 'date' || key === 'createdAt') return dateMatches(row[key], condition as { lte?: Date; gt?: Date });
+    if (key === 'notifications') {
+      const suffix = (condition as { some: { eventKey: { endsWith: string } } }).some.eventKey.endsWith;
+      return deliveries.some((delivery) => delivery.appointmentId === row.id && delivery.eventKey.endsWith(suffix));
+    }
+    return row[key] === condition;
+  });
+  const enqueued: { id: string; kind: string; version: number; salonPhone?: string; depositOutcome?: string; holdExpired?: boolean; replyDeadline?: boolean; deposit?: unknown }[] = [];
   const audits: { action: string; targetId: string; metadata: Record<string, unknown> }[] = [];
   const counts = { settingsReads: 0, transactions: 0, invalidations: 0 };
   const square = {
@@ -227,7 +236,7 @@ function fixture(rows: FixtureRow[], hooks: Hooks = {}) {
     './notification-outbox-service': {
       enqueueAppointmentNotification: async (
         _db: unknown, kind: string, appointment: Row & { user: { email: string }; paymentAttempt?: unknown },
-        options: { salonPhone?: string; depositOutcome?: string; holdExpired?: boolean },
+        options: { salonPhone?: string; depositOutcome?: string; holdExpired?: boolean; replyDeadline?: boolean },
       ) => {
         if (hooks.failEnqueueFor === appointment.id) throw new Error('enqueue failed');
         // The real outbox writes nothing for an undeliverable placeholder address.
@@ -237,6 +246,7 @@ function fixture(rows: FixtureRow[], hooks: Hooks = {}) {
           ...(options.salonPhone ? { salonPhone: options.salonPhone } : {}),
           ...(options.depositOutcome ? { depositOutcome: options.depositOutcome, deposit: appointment.paymentAttempt } : {}),
           ...(options.holdExpired ? { holdExpired: true } : {}),
+          ...(options.replyDeadline ? { replyDeadline: true } : {}),
         });
         return { id: 'e' };
       },
@@ -623,4 +633,90 @@ test('a hold released or dropped earlier is not released again', async () => {
   assert.deepEqual(await f.service.lapseStartedPendingRequests(now), { lapsed: 2, failed: 0 });
   assert.deepEqual(f.square.cancel, []);
   assert.deepEqual(f.enqueued.map((event) => event.depositOutcome), ['RELEASED', 'RELEASED'], 'the customer still hears nothing was taken');
+});
+
+// ── Reply deadline (owner decision 2026-12-10) ───────────────────────────────
+const hoursAgo = (count: number) => minutes(-count * 60);
+const DAYS_AHEAD = minutes(3 * 24 * 60);
+
+test('reply deadline: an online request unanswered for the set hours lapses while its time is still ahead; a minute earlier it does not', async () => {
+  const f = fixture([
+    { id: 'exactly-due', date: DAYS_AHEAD, createdAt: hoursAgo(24), announced: true },
+    { id: 'minute-early', date: DAYS_AHEAD, createdAt: minutes(-24 * 60 + 1), announced: true },
+    { id: 'long-due', date: DAYS_AHEAD, createdAt: hoursAgo(40), announced: true },
+  ]);
+  assert.deepEqual(await f.service.lapseStartedPendingRequests(now, { replyHours: 24 }), { lapsed: 2, failed: 0 });
+  assert.deepEqual(f.appointments.map((row) => [row.id, row.status]), [['exactly-due', 'CANCELLED'], ['minute-early', 'PENDING'], ['long-due', 'CANCELLED']]);
+  assert.deepEqual(f.enqueued, [
+    { id: 'exactly-due', kind: 'REQUEST_LAPSED', version: 1, replyDeadline: true },
+    { id: 'long-due', kind: 'REQUEST_LAPSED', version: 1, replyDeadline: true },
+  ]);
+  assert.deepEqual(f.audits[0].metadata, { from: 'PENDING', to: 'CANCELLED', start: DAYS_AHEAD.toISOString(), notified: true, reason: 'REPLY_DEADLINE', replyHours: 24 });
+  assert.equal(f.counts.invalidations, 1, 'the slot leaves the busy feed');
+
+  // The salon's own number decides: at 48 hours neither of the others is due yet.
+  const g = fixture([{ id: 'r', date: DAYS_AHEAD, createdAt: hoursAgo(40), announced: true }]);
+  assert.deepEqual(await g.service.lapseStartedPendingRequests(now, { replyHours: 48 }), { lapsed: 0, failed: 0 });
+  assert.deepEqual(await g.service.lapseStartedPendingRequests(minutes(8 * 60), { replyHours: 48 }), { lapsed: 1, failed: 0 });
+
+  // Re-running changes nothing and sends nothing again.
+  assert.deepEqual(await f.service.lapseStartedPendingRequests(now, { replyHours: 24 }), { lapsed: 0, failed: 0 });
+  assert.equal(f.enqueued.length, 2);
+});
+
+test('reply deadline: the card hold is released through the existing path (Square after the commit), nothing is taken', async () => {
+  const f = fixture([{ id: 'held', date: DAYS_AHEAD, createdAt: hoursAgo(25), announced: true, deposit: { status: 'AUTHORIZED', delayedUntil: minutes(6 * 24 * 60) } }]);
+  assert.deepEqual(await f.service.lapseStartedPendingRequests(now, { replyHours: 24 }), { lapsed: 1, failed: 0 });
+  assert.deepEqual(f.square.cancel, [{ paymentId: 'payment-held', amountPence: 2000, referenceId: 'attempt-held' }], 'the hold is voided once');
+  assert.deepEqual(f.square.refund, [], 'nothing was taken, so nothing is refunded');
+  assert.equal(f.attempts[0].status, 'VOIDED');
+  assert.deepEqual(f.enqueued, [{ id: 'held', kind: 'REQUEST_LAPSED', version: 1, depositOutcome: 'RELEASED', deposit: { status: 'AUTHORIZED', amountPence: 2000 }, replyDeadline: true }]);
+  assert.deepEqual(f.audits[0].metadata, {
+    from: 'PENDING', to: 'CANCELLED', start: DAYS_AHEAD.toISOString(), notified: true, deposit: 'RELEASED', depositPence: 2000, reason: 'REPLY_DEADLINE', replyHours: 24,
+  });
+});
+
+test('reply deadline: staff pencil-ins never lapse early, moved or not', async () => {
+  const f = fixture([
+    { id: 'pencil', date: DAYS_AHEAD, createdAt: hoursAgo(100) },
+    { id: 'moved-pencil', date: DAYS_AHEAD, createdAt: hoursAgo(100), announced: 'moved-pencil-in' },
+  ]);
+  assert.deepEqual(await f.service.lapseStartedPendingRequests(now, { replyHours: 24 }), { lapsed: 0, failed: 0 });
+  assert.deepEqual(f.appointments.map((row) => row.status), ['PENDING', 'PENDING']);
+  assert.equal(f.counts.transactions, 0, 'not even picked as candidates');
+});
+
+test('reply deadline: a deposit taken (or being taken) keeps the existing rule; without the setting only the old rules apply', async () => {
+  const f = fixture([
+    { id: 'taken', date: DAYS_AHEAD, createdAt: hoursAgo(30), announced: true, deposit: { status: 'CAPTURED', delayedUntil: null } },
+    { id: 'capturing', date: DAYS_AHEAD, createdAt: hoursAgo(30), announced: true, deposit: { status: 'CAPTURING', delayedUntil: null } },
+    { id: 'plain', date: DAYS_AHEAD, createdAt: hoursAgo(30), announced: true },
+  ]);
+  assert.deepEqual(await f.service.lapseStartedPendingRequests(now, { replyHours: 24, takenDeposits: true }), { lapsed: 1, failed: 0 });
+  assert.deepEqual(f.appointments.map((row) => [row.id, row.status]), [['taken', 'PENDING'], ['capturing', 'PENDING'], ['plain', 'CANCELLED']]);
+  assert.deepEqual([f.square.cancel, f.square.refund, f.square.getPayment], [[], [], []]);
+
+  const g = fixture([{ id: 'plain', date: DAYS_AHEAD, createdAt: hoursAgo(30), announced: true }]);
+  assert.deepEqual(await g.service.lapseStartedPendingRequests(now), { lapsed: 0, failed: 0 });
+  assert.deepEqual(await g.service.lapseStartedPendingRequests(now, { replyHours: null }), { lapsed: 0, failed: 0 });
+});
+
+// The start comes before the 24 hours: from then the request cannot be
+// confirmed, but its customer may be in the chair, so it closes after the
+// visit like any other started request (and says so, not "no reply").
+test('reply deadline: when the start comes sooner, the request is left to the end-of-visit rule', async () => {
+  const f = fixture([{ id: 'soon', date: minutes(30), createdAt: hoursAgo(3), announced: true }]);
+  assert.deepEqual(await f.service.lapseStartedPendingRequests(now, { replyHours: 24 }), { lapsed: 0, failed: 0 });
+  assert.deepEqual(await f.service.lapseStartedPendingRequests(minutes(60), { replyHours: 24 }), { lapsed: 0, failed: 0 }, 'started, not ended');
+  assert.deepEqual(await f.service.lapseStartedPendingRequests(minutes(90), { replyHours: 24 }), { lapsed: 1, failed: 0 });
+  assert.deepEqual(f.enqueued, [{ id: 'soon', kind: 'REQUEST_LAPSED', version: 1 }]);
+});
+
+test('reply deadline: a staff answer racing the lapse wins', async () => {
+  const f = fixture([{ id: 'raced', date: DAYS_AHEAD, createdAt: hoursAgo(30), announced: true }], {
+    onFindUnique: (rows) => { rows[0].status = 'CONFIRMED'; },
+  });
+  assert.deepEqual(await f.service.lapseStartedPendingRequests(now, { replyHours: 24 }), { lapsed: 0, failed: 0 });
+  assert.equal(f.appointments[0].status, 'CONFIRMED');
+  assert.deepEqual(f.enqueued, []);
 });

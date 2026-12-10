@@ -1,6 +1,7 @@
 import Link from '@/i18n/link';
 import { DEPOSIT_REFUND_NOTICE_HOURS, LATE_ARRIVAL_CANCEL_MINUTES, ONLINE_CANCEL_NOTICE_HOURS } from '@/app/lib/booking-constants';
 import { rich } from '@/i18n/rich';
+import { PENDING_RESPONSE_HOURS_DEFAULT } from '@/app/lib/pending-reply';
 import type { Translate } from '@/i18n/translator';
 import type { Messages } from '@/i18n/messages/types-client';
 
@@ -60,8 +61,10 @@ export function DepositRows({ t, formatPrice, depositPence, remainderPence, pric
  * ONLINE_CANCEL_NOTICE_HOURS too (it can then not be cancelled online at all).
  * The full terms open in a new tab, so the wizard keeps what was chosen.
  */
-export function DepositTerms({ t, amount, startsWithin24Hours = false, startsWithinRefundNotice = false }: {
+export function DepositTerms({ t, amount, startsWithin24Hours = false, startsWithinRefundNotice = false, replyHours = PENDING_RESPONSE_HOURS_DEFAULT }: {
   t: BookingT;
+  /** The salon's reply deadline in hours (SiteSettings.pendingResponseHours, owner decision 2026-12-10). */
+  replyHours?: number;
   /** The deposit, formatted. */
   amount: string;
   /** Less than ONLINE_CANCEL_NOTICE_HOURS away. */
@@ -74,7 +77,7 @@ export function DepositTerms({ t, amount, startsWithin24Hours = false, startsWit
     : startsWithinRefundNotice ? t('deposit.refundWarning', { hours: DEPOSIT_REFUND_NOTICE_HOURS }) : null;
   return (
     <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 text-sm text-zinc-700 leading-relaxed">
-      <p>{t('deposit.payNothingNow', { amount })}</p>
+      <p>{t('deposit.payNothingNow', { amount, hours: replyHours })}</p>
       <ul className="mt-2 list-disc space-y-1 pl-5">
         <li>{t('deposit.refund', { hours: DEPOSIT_REFUND_NOTICE_HOURS })}</li>
         <li>{t('deposit.lateOrNoShow', { hours: DEPOSIT_REFUND_NOTICE_HOURS, minutes: LATE_ARRIVAL_CANCEL_MINUTES })}</li>

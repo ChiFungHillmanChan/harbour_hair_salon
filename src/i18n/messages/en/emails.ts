@@ -35,6 +35,7 @@ const emails = {
     customer: 'Customer',
     email: 'Email',
     phone: 'Phone',
+    replyBy: 'Reply by',
     notes: 'Notes',
     location: 'Location',
     whereToFind: 'Where to find us',
@@ -103,6 +104,8 @@ const emails = {
     title: 'We couldn’t confirm your request in time.',
     intro: 'We’re sorry — we couldn’t confirm your booking request for {date} at {time} before that time came, so the request has now closed. Please call us or book another time.',
     introHoldExpired: 'We’re sorry — we couldn’t confirm your booking request for {date} at {time} while the hold on your card was still valid, so the request has now closed. Please call us or book another time.',
+    /** Staff did not answer within the salon's reply deadline (SiteSettings.pendingResponseHours, owner decision 2026-12-10). */
+    introNoReply: 'We’re sorry — the salon couldn’t confirm your booking request for {date} at {time} in time, so it has lapsed and that time is free again. Nothing was charged: any hold on your card has been released, and your bank usually clears it within a few days. You’re welcome to book again.',
     cta: 'Book another time',
     footnote: 'If you have already arranged a time with the salon, you can ignore this email.',
   },
@@ -180,6 +183,14 @@ const emails = {
     attached: 'A calendar file (.ics) is attached: open it to add this appointment to Apple Calendar, Outlook or another calendar app.',
     moved: 'If you saved the previous time in your calendar, please delete it and add the new time.',
     cancelled: 'If you added this appointment to your calendar, please delete it — opening the attached file (.ics) may do this for you.',
+  },
+  /** Halfway to a request's reply deadline (services/pending-reply-deadline.ts). {replyBy}: date and time; {time}: time only. */
+  salonReplyReminder: {
+    subject: 'Reply needed: a booking request lapses at {time} — Harbour Hair Salon',
+    preview: '{customer} is still waiting for a reply about {service}. Reply by {replyBy}.',
+    eyebrow: 'Reply needed',
+    title: 'A booking request is waiting for your reply',
+    intro: 'Nobody has confirmed or declined this request yet. Please answer it by {replyBy}: after that it can no longer be confirmed online, it lapses automatically, the customer is emailed and their card hold is released.',
   },
   salonAlert: {
     subject: 'New booking request — Harbour Hair Salon',

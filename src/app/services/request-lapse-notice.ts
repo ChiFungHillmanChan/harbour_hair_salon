@@ -16,6 +16,17 @@ export function onlineRequestAlertKey(appointmentId: string): string {
 }
 
 /**
+ * The end of onlineRequestAlertKey. Matched on an appointment's own
+ * deliveries it finds online requests in one query (the reply deadline,
+ * 2026-12-10: pending-request-lapse.ts, pending-reply-deadline.ts, the admin
+ * board); a staff pencil-in has none.
+ */
+export const ONLINE_REQUEST_ALERT_SUFFIX = '/0/SALON_ALERT';
+
+/** The relation filter for "this appointment is a request the customer sent online". */
+export const onlineRequestFilter = { some: { eventKey: { endsWith: ONLINE_REQUEST_ALERT_SUFFIX } } } satisfies Prisma.NotificationDeliveryListRelationFilter;
+
+/**
  * Whether closing a booking request unanswered should send the customer the
  * REQUEST_LAPSED email ("we couldn't confirm your request in time"): only for a
  * request the customer sent online — they are waiting for an answer — never a

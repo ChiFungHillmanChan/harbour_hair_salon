@@ -53,12 +53,12 @@ test('the rest carries the price’s own fine print when it is not exact', () =>
 // Owner decision 2026-10-18: a full refund 48 hours or more ahead; later, kept.
 const DISCLOSURE = {
   'en-GB': [
-    'You pay nothing now. We place a hold on your card and take the £12.50 deposit only when we confirm your booking; if we decline or don’t confirm your request, the hold is released.',
+    'You pay nothing now. We place a hold on your card and take the £12.50 deposit only when we confirm your booking; if we decline your request, or don’t confirm it within 24 hours, it lapses and the hold is released.',
     `Cancel at least ${DEPOSIT_REFUND_NOTICE_HOURS} hours before your appointment for a full refund.`,
     'If you cancel less than 48 hours before your appointment, miss it, or are more than 15 minutes late without letting us know, we keep the deposit.',
   ],
   'zh-HK': [
-    '你現在毋須付款。我們會先在你的信用卡預留款項，只有在本店確認你的預約後，才會收取 £12.50 訂金；如本店拒絕或未有確認你的申請，預留款項會被解除。',
+    '你現在毋須付款。我們會先在你的信用卡預留款項，只有在本店確認你的預約後，才會收取 £12.50 訂金；如本店拒絕你的申請，或未有在 24 小時內確認，申請便會失效，預留款項會被解除。',
     `於預約前最少 ${DEPOSIT_REFUND_NOTICE_HOURS} 小時取消可獲全數退款。`,
     '如你在預約前不足 48 小時取消、缺席預約，或遲到超過 15 分鐘而沒有通知本店，本店會保留訂金。',
   ],

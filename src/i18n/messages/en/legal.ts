@@ -137,6 +137,8 @@ const legal = {
     requests: {
       title: 'How online booking works',
       request: 'When you book on this website, you send us a request. Your appointment is booked once we confirm it, and we email you when we do.',
+      /** {hours}: SiteSettings.pendingResponseHours (owner decision 2026-12-10). */
+      replyWithin: 'We confirm or decline online requests within {hours} hours of receiving them, nights and weekends included. If we can’t answer in time, your request lapses, we email you, and any hold on your card is released: you are not charged.',
       /** {count}: MIN_BOOKING_NOTICE_MINUTES in hours. */
       notice: {
         one: 'Online requests need at least {count} hour’s notice, so that we have time to confirm them. For an earlier time, please call us.',
@@ -154,7 +156,8 @@ const legal = {
     notConfirmed: {
       title: 'If we can’t confirm your request',
       released: 'If we decline your request, or don’t confirm it in time, we release the hold and you are not charged.',
-      inTime: 'A request we haven’t confirmed doesn’t go ahead, and its hold is released: when we decline it, once its appointment time has passed, or when the hold expires. A hold lasts up to 7 days from when you send your request.',
+      /** {hours}: SiteSettings.pendingResponseHours (owner decision 2026-12-10). */
+      inTime: 'A request we haven’t confirmed doesn’t go ahead, and its hold is released: when we decline it, when we haven’t answered it within {hours} hours of you sending it, once its appointment time has passed, or when the hold expires. A hold lasts up to 7 days from when you send your request.',
       bank: 'Your bank may take a few days to remove a released hold from your account.',
     },
     cancelling: {

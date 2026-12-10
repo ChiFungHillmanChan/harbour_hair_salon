@@ -200,6 +200,7 @@ export default async function BookPage() {
             stylists={stylists}
             closedContact={contact}
             customerPhone={account.phone}
+            replyHours={(await getSiteSettings()).pendingResponseHours}
             // Card deposits: only Square's public values, read now (never at
             // build time) — null when no deposit can be taken here. The access
             // token never leaves the server.

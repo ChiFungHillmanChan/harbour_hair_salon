@@ -309,6 +309,7 @@ const adminOps: Localized<Messages['adminOps']> = {
         REQUEST_LAPSED: '預約申請已失效',
         LATE_CANCELLED: '遲到取消',
         SALON_ALERT: '店方通知',
+        SALON_REPLY_REMINDER: '回覆提醒（店方）',
         CONFIRMATION: '預約確認',
         CANCELLATION: '取消預約',
         RESCHEDULE: '預約改期',

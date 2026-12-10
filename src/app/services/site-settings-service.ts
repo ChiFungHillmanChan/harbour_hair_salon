@@ -3,6 +3,7 @@ import { cache } from 'react';
 import { unstable_cache } from 'next/cache';
 import prisma from '@/app/lib/prisma';
 import { isLocale, type Locale } from '@/i18n/config';
+import { isValidPendingResponseHours, PENDING_RESPONSE_HOURS_DEFAULT } from '@/app/lib/pending-reply';
 import { loadPublishedTranslations, overlay } from './content/translations';
 
 export type SiteSettings = {
@@ -23,6 +24,12 @@ export type SiteSettings = {
   bookingEnabled: boolean;
   /** Language of the salon's own notification mails (new booking alerts). */
   salonNotificationLocale: Locale;
+  /**
+   * Hours staff have to answer an online booking request before it lapses
+   * (owner decision 2026-12-10), for page copy only: the crons read the row
+   * (services/pending-reply-deadline.ts).
+   */
+  pendingResponseHours: number;
   /**
    * Square deposit policy, for the admin form and page copy only. Anything that
    * moves money reads the row directly (services/deposit-quote.ts), because this
@@ -65,6 +72,7 @@ const DEFAULTS: SiteSettings = {
   // silently opening a booking flow that may double-book against Treatwell.
   bookingEnabled: false,
   salonNotificationLocale: 'zh-HK',
+  pendingResponseHours: PENDING_RESPONSE_HOURS_DEFAULT,
   // The column defaults: no deposit is taken until the salon sets one.
   depositsEnabled: false,
   depositPercent: 0,
@@ -89,6 +97,7 @@ function mapRow(row: {
   heroSubtitle: string;
   bookingEnabled: boolean;
   salonNotificationLocale: string;
+  pendingResponseHours: number;
   depositsEnabled: boolean;
   depositPercent: number;
   depositMinimumServicePence: number;
@@ -110,6 +119,7 @@ function mapRow(row: {
     heroSubtitle: row.heroSubtitle,
     bookingEnabled: row.bookingEnabled,
     salonNotificationLocale: isLocale(row.salonNotificationLocale) ? row.salonNotificationLocale : DEFAULTS.salonNotificationLocale,
+    pendingResponseHours: isValidPendingResponseHours(row.pendingResponseHours) ? row.pendingResponseHours : DEFAULTS.pendingResponseHours,
     depositsEnabled: row.depositsEnabled,
     depositPercent: row.depositPercent,
     depositMinimumServicePence: row.depositMinimumServicePence,

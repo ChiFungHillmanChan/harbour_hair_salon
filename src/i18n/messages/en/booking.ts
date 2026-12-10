@@ -122,7 +122,8 @@ const booking = {
      * Contracts Regulations 2013): nothing is paid now, when the deposit is
      * taken, and when it can be lost. Keep in step with legal.bookingTerms.
      */
-    payNothingNow: 'You pay nothing now. We place a hold on your card and take the {amount} deposit only when we confirm your booking; if we decline or don’t confirm your request, the hold is released.',
+    /** {hours}: SiteSettings.pendingResponseHours, the reply deadline (owner decision 2026-12-10). */
+    payNothingNow: 'You pay nothing now. We place a hold on your card and take the {amount} deposit only when we confirm your booking; if we decline your request, or don’t confirm it within {hours} hours, it lapses and the hold is released.',
     /** {hours}: DEPOSIT_REFUND_NOTICE_HOURS (owner decision 2026-10-18). */
     refund: 'Cancel at least {hours} hours before your appointment for a full refund.',
     /** {hours}: DEPOSIT_REFUND_NOTICE_HOURS; {minutes}: LATE_ARRIVAL_CANCEL_MINUTES. */
@@ -149,7 +150,8 @@ const booking = {
   },
   done: {
     title: 'Booking Request Received!',
-    body: "Your request has been sent to the salon. We'll email you as soon as it's confirmed.",
+    /** {hours}: SiteSettings.pendingResponseHours (owner decision 2026-12-10). */
+    body: 'Your request has been sent to the salon. We confirm requests within {hours} hours and will email you as soon as yours is confirmed. If we can’t confirm it in time, it lapses and any hold on your card is released.',
     alreadyRequested: 'You already have a request for this time — see My Bookings.',
     depositHeld: 'We’ve placed a {amount} hold on your card. It is only taken if the salon confirms your booking.',
     viewBookings: 'View My Bookings',

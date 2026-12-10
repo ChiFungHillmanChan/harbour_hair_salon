@@ -70,6 +70,8 @@ type NotificationPayload = {
   options?: {
     salonPhone?: string; oldDate?: string; requestedDate?: string; requestedAt?: string; wasConfirmed?: boolean;
     depositOutcome?: DepositOutcome; holdExpired?: boolean; depositLocked?: boolean;
+    /** REQUEST_LAPSED: closed at the salon's reply deadline. SALON_REPLY_REMINDER: that deadline (ISO). */
+    replyDeadline?: boolean; replyBy?: string;
   };
 };
 
@@ -183,6 +185,7 @@ export async function enqueueAppointmentNotification(
       salonPhone: options.salonPhone, oldDate: options.oldDate?.toISOString(), requestedDate: options.requestedDate?.toISOString(),
       requestedAt: options.requestedAt?.toISOString(), wasConfirmed: options.wasConfirmed,
       depositOutcome: options.depositOutcome, holdExpired: options.holdExpired, depositLocked: options.depositLocked,
+      replyDeadline: options.replyDeadline, replyBy: options.replyBy?.toISOString(),
     },
   };
   return db.notificationDelivery.upsert({
@@ -210,6 +213,9 @@ async function isCurrent(db: QueueDb, appointmentId: string | null, kind: string
       && now.getTime() - current.date.getTime() <= 24 * 3_600_000;
     case 'REQUEST_RECEIVED':
     case 'SALON_ALERT': return current.status === 'PENDING' && current.date > now;
+    // Still unanswered and still answerable (pending-reply-deadline.ts).
+    case 'SALON_REPLY_REMINDER': return current.status === 'PENDING' && current.date > now
+      && Boolean(payload.options?.replyBy) && new Date(payload.options!.replyBy!) > now;
     case 'CONFIRMATION':
     case 'RESCHEDULE': return current.status === 'CONFIRMED' && current.date > now;
     // Only for a booking confirmed REMINDER_MIN_CONFIRMED_AHEAD_HOURS or more
@@ -302,7 +308,7 @@ export async function dispatchPendingNotifications(options: { db?: PrismaClient;
           row.kind as AppointmentEmailKind,
           { ...payload.appointment, date: new Date(payload.appointment.date) },
           // `sequence`: the version this event was queued at orders the customer's calendar file updates.
-          { ...payload.options, oldDate: payload.options?.oldDate ? new Date(payload.options.oldDate) : undefined, requestedDate: payload.options?.requestedDate ? new Date(payload.options.requestedDate) : undefined, now, sequence: payload.version },
+          { ...payload.options, oldDate: payload.options?.oldDate ? new Date(payload.options.oldDate) : undefined, requestedDate: payload.options?.requestedDate ? new Date(payload.options.requestedDate) : undefined, replyBy: payload.options?.replyBy ? new Date(payload.options.replyBy) : undefined, now, sequence: payload.version },
           // Schema-1 events have no language: English, as they were written.
           localeOrDefault(payload.locale),
         );

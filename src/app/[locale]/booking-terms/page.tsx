@@ -10,9 +10,10 @@ import { alternatesFor } from '@/i18n/metadata';
 import { formatCalendarDay } from '@/i18n/dates';
 import { rich } from '@/i18n/rich';
 import { OfferTerms } from '@/components/legal/OfferTerms';
+import { PENDING_RESPONSE_HOURS_DEFAULT } from '@/app/lib/pending-reply';
 
 /** Change this, and the wording in the `legal.bookingTerms` dictionary, together. */
-const LAST_UPDATED = '2026-10-18';
+const LAST_UPDATED = '2026-12-10';
 
 // Static copy plus the salon phone from the day-cached settings, so the page is
 // served from the ISR cache and never reads the database per request (CLAUDE.md,
@@ -41,6 +42,8 @@ function Section({ id, title, children }: { id: string; title: string; children:
 export default async function BookingTermsPage() {
   const [settings, locale, t] = await Promise.all([getSiteSettings(), getLocale(), getT('legal')]);
   const phone = settings.phone.trim() || '07831 830898';
+  // The reply deadline the salon set (owner decision 2026-12-10); Save in Admin → Settings revalidates this page.
+  const replyHours = settings.pendingResponseHours ?? PENDING_RESPONSE_HOURS_DEFAULT;
   const linkClass = 'text-zinc-900 underline';
   const text = (message: string) => rich(message, {
     bookings: (chunk) => <Link href="/appointments" className={linkClass}>{chunk}</Link>,
@@ -66,6 +69,7 @@ export default async function BookingTermsPage() {
 
         <Section id="requests" title={t('bookingTerms.requests.title')}>
           <p>{t('bookingTerms.requests.request')}</p>
+          <p>{t('bookingTerms.requests.replyWithin', { hours: replyHours })}</p>
           <p>{t('bookingTerms.requests.notice', { count: MIN_BOOKING_NOTICE_MINUTES / 60 })}</p>
           <p>{t('bookingTerms.requests.account')}</p>
         </Section>
@@ -79,7 +83,7 @@ export default async function BookingTermsPage() {
 
         <Section id="not-confirmed" title={t('bookingTerms.notConfirmed.title')}>
           <p>{t('bookingTerms.notConfirmed.released')}</p>
-          <p>{t('bookingTerms.notConfirmed.inTime')}</p>
+          <p>{t('bookingTerms.notConfirmed.inTime', { hours: replyHours })}</p>
           <p>{t('bookingTerms.notConfirmed.bank')}</p>
         </Section>
 
