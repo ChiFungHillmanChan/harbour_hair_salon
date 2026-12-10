@@ -10,6 +10,13 @@
  *   ROLLBACK (restores the service rows this tool changed; never deletes):
  *     … apply-price-catalog.ts --rollback <path.json> --confirm-host <db host>
  *
+ * Website prices are the salon's since 2026-12 (Admin → Services, set lower
+ * than Treatwell; docs/pricing/2026-12-10-website-prices-independent.md). So
+ * neither --apply nor --rollback changes a price the database already holds
+ * unless --force-prices (or FORCE_PRICES=1) is also given: by default the dry
+ * run lists those prices, and apply / rollback refuse with the same list.
+ * Linking options, VAT wording and new options still apply without it.
+ *
  * Guarantees:
  * - Rows are matched by their explicit option link (offeringId + hairLength +
  *   priceType) once linked; the exact legacy names in the catalogue are used
@@ -40,11 +47,12 @@ import {
   type CatalogOption,
 } from './treatwell-2026-09-28';
 import { penceToDecimalString, toPence } from '../../src/app/services/pricing/money';
+import { describePriceOverwrites, findPriceOverwrites, forcePricesRequested, FORCE_PRICES_FLAG, priceOverwriteRefusal, type PriceOverwrite } from '../../src/app/services/pricing/price-overwrite-guard';
 
-type Args = { apply: boolean; report?: string; confirmHost?: string; acknowledgeNullPrices?: number; rollbackFile?: string; rollback?: string; json?: string };
+type Args = { apply: boolean; report?: string; confirmHost?: string; acknowledgeNullPrices?: number; rollbackFile?: string; rollback?: string; json?: string; forcePrices: boolean };
 
 function parseArgs(argv: string[]): Args {
-  const args: Args = { apply: false };
+  const args: Args = { apply: false, forcePrices: forcePricesRequested(argv, process.env) };
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
     const value = () => {
@@ -53,6 +61,7 @@ function parseArgs(argv: string[]): Args {
       return next;
     };
     if (flag === '--apply') args.apply = true;
+    else if (flag === FORCE_PRICES_FLAG) args.forcePrices = true;
     else if (flag === '--report') args.report = value();
     else if (flag === '--json') args.json = value();
     else if (flag === '--confirm-host') args.confirmHost = value();
@@ -106,6 +115,15 @@ type Plan = {
 
 const optionKey = (offering: string, hairLength: string | null, priceType: string) => `${offering}|${hairLength ?? '-'}|${priceType}`;
 const money = (pence: number) => `£${penceToDecimalString(pence)}`;
+
+/** Stored prices the plan would replace (existing rows only; new options are not overwrites). */
+function plannedPriceOverwrites(plan: Pick<Plan, 'items'>): PriceOverwrite[] {
+  const updates = plan.items.flatMap((item) => (item.action === 'UPDATE' ? [item] : []));
+  return findPriceOverwrites(
+    updates.map((item) => ({ key: item.row.id, label: `${item.row.name} (${item.row.id})`, pence: toPence(item.row.price) })),
+    updates.map((item) => ({ key: item.row.id, pence: item.write.pricePence })),
+  );
+}
 
 async function buildPlan(db: Prisma.TransactionClient, host: string): Promise<Plan> {
   const [services, offerings, counts, nullRows, employees] = await Promise.all([
@@ -266,11 +284,14 @@ function reportMarkdown(plan: Plan, mode: string): string {
   lines.push(`Appointments with no recorded price: **${plan.nullPrice.total}**${plan.nullPrice.total ? ` (${Object.entries(plan.nullPrice.byStatus).map(([s, n]) => `${s} ${n}`).join(', ')}; ${plan.nullPrice.first?.toISOString().slice(0, 10)} to ${plan.nullPrice.last?.toISOString().slice(0, 10)})` : ''}. Completed ones for commission-paid stylists: **${plan.nullPrice.commissionAffected}**.`, '');
   lines.push('These are shown as “price not recorded” (never today’s price or £0); payroll refuses to compute commission from them. This update does not touch any appointment.', '');
   lines.push('## Platform facts intentionally not turned into site prices', '', ...SOURCE_NOTES.map((note) => `- ${note}`), '');
+  const overwrites = plannedPriceOverwrites(plan);
+  lines.push('## Stored prices this would overwrite', '', 'Website prices are set by the salon in Admin since 2026-12; apply leaves them alone unless `--force-prices` is given.', '',
+    ...(overwrites.length ? describePriceOverwrites(overwrites).map((line) => `- ${line}`) : ['None.']), '');
   lines.push('## Problems', '', ...(plan.problems.length ? plan.problems.map((p) => `- ${p}`) : ['None — the plan can be applied.']), '');
   return lines.join('\n');
 }
 
-async function applyPlan(db: Prisma.TransactionClient, planned: Plan) {
+async function applyPlan(db: Prisma.TransactionClient, planned: Plan, forcePrices: boolean) {
   // Re-plan inside the transaction and require it to be identical in every
   // value that matters: nobody may have changed a row since the dry run.
   const current = await buildPlan(db, planned.host);
@@ -279,6 +300,8 @@ async function applyPlan(db: Prisma.TransactionClient, planned: Plan) {
     : [item.action, optionKey(item.write.offeringKey, item.write.hairLength, item.write.priceType)])));
   if (fingerprint(current) !== fingerprint(planned)) throw new Error('The database changed since the dry run. Run the dry run again and review it.');
   if (current.problems.length) throw new Error(`Refusing to apply: ${current.problems.length} problem(s). See the report.`);
+  const overwrites = plannedPriceOverwrites(current);
+  if (overwrites.length && !forcePrices) throw new Error(priceOverwriteRefusal(overwrites, 'Applying the catalogue'));
 
   const rollback: { updated: Record<string, unknown>[]; created: string[]; createdOfferings: string[] } = { updated: [], created: [], createdOfferings: [] };
   const offeringIds = new Map<string, string>();
@@ -362,8 +385,21 @@ async function applyPlan(db: Prisma.TransactionClient, planned: Plan) {
   return rollback;
 }
 
-async function rollbackPlan(db: Prisma.TransactionClient, file: string) {
+async function rollbackPlan(db: Prisma.TransactionClient, file: string, forcePrices: boolean) {
   const data = JSON.parse((await import('node:fs')).readFileSync(file, 'utf8')) as { updated: Record<string, unknown>[]; created: string[] };
+  // A price restored over one the salon set since (Admin, 2026-12 on) is an
+  // overwrite: only rows still at the price this tool wrote roll back freely.
+  if (!forcePrices) {
+    const priced = data.updated.filter((row) => typeof row.price === 'string') as ({ id: string; price: string; written?: { price?: string } } & Record<string, unknown>)[];
+    const stored = await db.service.findMany({ where: { id: { in: priced.map((row) => row.id) } }, select: { id: true, name: true, price: true } });
+    const byId = new Map(stored.map((row) => [row.id, row]));
+    const changedSince = priced.filter((row) => {
+      const now = byId.get(row.id);
+      return now && toPence(now.price) !== toPence(row.price) && (!row.written?.price || toPence(now.price) !== toPence(row.written.price));
+    });
+    const overwrites = changedSince.map((row) => ({ key: row.id, label: `${byId.get(row.id)!.name} (${row.id})`, currentPence: toPence(byId.get(row.id)!.price), newPence: toPence(row.price) }));
+    if (overwrites.length) throw new Error(priceOverwriteRefusal(overwrites, 'This rollback'));
+  }
   // Restore previous field values. Appointments are never touched: bookings
   // made at the new prices keep their own frozen amounts and quotes.
   for (const row of data.updated) {
@@ -393,7 +429,7 @@ async function main() {
   const db = new PrismaClient({ datasources: { db: { url } } });
   try {
     if (args.rollback) {
-      await db.$transaction((tx) => rollbackPlan(tx, args.rollback!), { isolationLevel: 'Serializable', timeout: 60_000 });
+      await db.$transaction((tx) => rollbackPlan(tx, args.rollback!, args.forcePrices), { isolationLevel: 'Serializable', timeout: 60_000 });
       console.log('Rollback applied.');
       return;
     }
@@ -415,6 +451,12 @@ async function main() {
     }, {});
     console.log(JSON.stringify({ host, summary, offerings: plan.offerings.map((o) => `${o.key}:${o.action}`), nullPrices: plan.nullPrice, problems: plan.problems }, null, 2));
     if (args.json) writeFileSync(args.json, JSON.stringify({ summary, problems: plan.problems, nullPrice: plan.nullPrice }, null, 2));
+    const overwrites = plannedPriceOverwrites(plan);
+    if (overwrites.length) {
+      console.log(args.forcePrices
+        ? `--force-prices: ${overwrites.length} stored price(s) will be overwritten.`
+        : priceOverwriteRefusal(overwrites, 'Applying the catalogue').replace('Nothing was changed. ', ''));
+    }
     if (!args.apply) {
       console.log(plan.problems.length ? 'DRY RUN: problems must be resolved before apply.' : 'DRY RUN: no problems. Review the report, then apply with --apply --confirm-host.');
       return;
@@ -423,7 +465,8 @@ async function main() {
       throw new Error(`${plan.nullPrice.total} appointment(s) have no recorded price. Review them, then pass --acknowledge-null-prices ${plan.nullPrice.total}.`);
     }
     if (!args.rollbackFile) throw new Error('Pass --rollback-file <path.json> so the previous values are saved before applying.');
-    const rollback = await db.$transaction((tx) => applyPlan(tx, plan), { isolationLevel: 'Serializable', timeout: 60_000 });
+    if (overwrites.length && !args.forcePrices) throw new Error(`Refusing to apply: ${overwrites.length} stored price(s) would change. Nothing was changed.`);
+    const rollback = await db.$transaction((tx) => applyPlan(tx, plan, args.forcePrices), { isolationLevel: 'Serializable', timeout: 60_000 });
     mkdirSync(dirname(args.rollbackFile), { recursive: true });
     writeFileSync(args.rollbackFile, JSON.stringify(rollback, null, 2));
     console.log(`APPLIED. Rollback data written to ${args.rollbackFile}.`);

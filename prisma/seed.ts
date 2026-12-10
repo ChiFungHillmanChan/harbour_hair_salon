@@ -3,6 +3,8 @@ import bcrypt from 'bcryptjs'
 import { resolve } from 'node:path'
 import { assertSafeSeedTarget } from './seed-safety'
 import { OFFERINGS, PRICE_SOURCE, RETIRE_UNVERIFIED_NHS, VERIFIED_AT, type CatalogOffering } from './price-catalog/treatwell-2026-09-28'
+import { toPence } from '../src/app/services/pricing/money'
+import { findPriceOverwrites, forcePricesRequested, priceOverwriteRefusal, type PricedRow } from '../src/app/services/pricing/price-overwrite-guard'
 
 let prisma: PrismaClient | undefined
 
@@ -13,6 +15,33 @@ const englishWords = [
   'happy', 'sunny', 'lucky', 'brave', 'calm', 'fresh', 'green', 'sweet', 'quick', 'smart',
   'hello', 'world', 'space', 'star', 'moon', 'night', 'party', 'piano', 'train', 'beach'
 ];
+
+// The price of the unverified NHS option kept for history (one per retired offering).
+const RETIRED_NHS_PRICE = 198
+
+// Items the 2026-09-28 catalogue left as they were.
+const UNCHANGED_SERVICES = [
+  { name: 'Consultation & Patch Test', price: 15.00, duration: 15, category: 'Colouring', isPatchTest: true, description: 'Required consultation and allergy patch test before any colour service (book at least 48h ahead).' },
+  { name: 'Consultation', price: 15.00, duration: 15, category: 'Consultation', isConsultation: true, description: 'A consultation to discuss your service before booking.' },
+  { name: 'Perm Under Shoulder Add-on', price: 24.00, duration: 210, category: 'Perms', requiresConsultation: true, description: 'Additional charge for under shoulder length perm.' },
+  // Styling is booked directly, no consultation (owner, 2026-10-16).
+  { name: 'Heat Set Add-on', price: 10.00, duration: 45, category: 'Styling', requiresConsultation: false, description: 'Additional heat styling service.' },
+]
+
+/** The name a seeded option row gets (the catalogue's first legacy name, else its new name). */
+function seededName(offering: CatalogOffering, option: CatalogOffering['options'][number]): string {
+  return option.legacyNames[0] ?? option.create?.name ?? offering.name
+}
+
+/** Every service price the seed writes, by service name. */
+function seededPrices(): PricedRow[] {
+  return [
+    ...OFFERINGS.flatMap((offering) => offering.options.map((option) => ({ key: seededName(offering, option), pence: option.pricePence }))),
+    ...RETIRE_UNVERIFIED_NHS.filter((retired) => OFFERINGS.some((offering) => offering.key === retired.standardOffering))
+      .map((retired) => ({ key: retired.legacyName, pence: RETIRED_NHS_PRICE * 100 })),
+    ...UNCHANGED_SERVICES.map((service) => ({ key: service.name, pence: Math.round(service.price * 100) })),
+  ]
+}
 
 function generateRandomPassword(): string {
   const word1 = englishWords[Math.floor(Math.random() * englishWords.length)];
@@ -28,6 +57,16 @@ async function main() {
   const db = new PrismaClient({ datasources: { db: { url } } });
   prisma = db;
   console.log('Start seeding...')
+
+  // Website prices are the salon's since 2026-12 (Admin → Services, set lower
+  // than Treatwell): a database that already holds different prices is never
+  // reset to the catalogue's unless --force-prices (or FORCE_PRICES=1) is
+  // given. Checked before anything is deleted. An empty database always seeds.
+  const stored = await db.service.findMany({ select: { name: true, price: true } })
+  const overwrites = findPriceOverwrites(stored.map((row) => ({ key: row.name, pence: toPence(row.price) })), seededPrices(), { removals: true })
+  if (overwrites.length && !forcePricesRequested(process.argv.slice(2), process.env)) {
+    throw new Error(priceOverwriteRefusal(overwrites, 'The seed'))
+  }
 
   // Clean existing data
   await db.appointment.deleteMany()
@@ -63,7 +102,7 @@ async function main() {
     const ordered = [...offering.options].sort((a, b) => Number(Boolean(a.surcharge)) - Number(Boolean(b.surcharge)))
     for (const option of ordered) {
       const isNew = option.legacyNames.length === 0 || Boolean(option.create)
-      const name = option.legacyNames[0] ?? option.create?.name ?? offering.name
+      const name = seededName(offering, option)
       const base = option.surcharge ? ids.get(`${option.surcharge.baseHairLength}|${option.priceType}`) : undefined
       const row = await db.service.create({
         data: {
@@ -95,18 +134,11 @@ async function main() {
     }
     const retired = RETIRE_UNVERIFIED_NHS.find((r) => r.standardOffering === offering.key)
     if (retired) {
-      await db.service.create({ data: { name: retired.legacyName, description: 'Unverified NHS option kept for history.', price: 198, duration: 180, category: offering.category, requiresConsultation: true, offeringId: created.id, priceType: 'NHS', isPublic: false, isBookable: false } })
+      await db.service.create({ data: { name: retired.legacyName, description: 'Unverified NHS option kept for history.', price: RETIRED_NHS_PRICE, duration: 180, category: offering.category, requiresConsultation: true, offeringId: created.id, priceType: 'NHS', isPublic: false, isBookable: false } })
       serviceCount++
     }
   }
-  const unchanged = [
-    { name: 'Consultation & Patch Test', price: 15.00, duration: 15, category: 'Colouring', isPatchTest: true, description: 'Required consultation and allergy patch test before any colour service (book at least 48h ahead).' },
-    { name: 'Consultation', price: 15.00, duration: 15, category: 'Consultation', isConsultation: true, description: 'A consultation to discuss your service before booking.' },
-    { name: 'Perm Under Shoulder Add-on', price: 24.00, duration: 210, category: 'Perms', requiresConsultation: true, description: 'Additional charge for under shoulder length perm.' },
-    // Styling is booked directly, no consultation (owner, 2026-10-16).
-    { name: 'Heat Set Add-on', price: 10.00, duration: 45, category: 'Styling', requiresConsultation: false, description: 'Additional heat styling service.' },
-  ]
-  for (const service of unchanged) {
+  for (const service of UNCHANGED_SERVICES) {
     await db.service.create({ data: service })
     serviceCount++
   }
