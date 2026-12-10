@@ -16,6 +16,7 @@ import { isBookingClosedAnswer } from './closed-answer';
 import { reconcileSelection } from './reconcile-selection';
 import { DepositCardForm } from './DepositCardForm';
 import { DepositRows, DepositTerms, PaymentUnavailableNotice } from './DepositSummary';
+import { PENDING_RESPONSE_HOURS_DEFAULT } from '@/app/lib/pending-reply';
 import { depositVerificationDetails, SQUARE_TOKENIZE_TIMEOUT_MS, SquareTimeoutError, withTimeout, type DepositCard, type DepositPayer, type SquarePublicConfig } from './square-web-payments';
 import { thrownReport } from '@/app/lib/card-check-report';
 import { sendCardCheckFailure } from './card-check-client';
@@ -57,6 +58,8 @@ interface BookingWizardProps {
   payment?: { square: SquarePublicConfig | null; payer: DepositPayer };
   /** The phone saved on the account, pre-filling the contact number every booking needs. */
   customerPhone?: string | null;
+  /** Hours the salon has to answer a request before it lapses (SiteSettings.pendingResponseHours, 2026-12-10). */
+  replyHours?: number;
 }
 
 const STEPS: Step[] = ['SERVICE', 'STYLIST', 'DATE', 'CONFIRM'];
@@ -68,7 +71,7 @@ const isRoutingTarget = (service: ClientService) => service.isConsultation || se
 /** Can be picked in the wizard: bookable, or a consultation-routed service whose price is shown. */
 const isSelectable = (service: ClientService) => service.isBookable || service.requiresConsultation;
 
-export function BookingWizard({ services, offerings, categories, stylists, closedContact, payment = NO_PAYMENT, customerPhone = null }: BookingWizardProps) {
+export function BookingWizard({ services, offerings, categories, stylists, closedContact, payment = NO_PAYMENT, customerPhone = null, replyHours = PENDING_RESPONSE_HOURS_DEFAULT }: BookingWizardProps) {
   const t = useT('booking');
   const tp = useT('pricing');
   const tc = useT('common');
@@ -514,7 +517,7 @@ export function BookingWizard({ services, offerings, categories, stylists, close
         </div>
         <h2 ref={stepHeading} tabIndex={-1} className="scroll-mt-24 text-2xl sm:text-3xl font-serif mb-4 text-zinc-900 focus:outline-none">{t('done.title')}</h2>
         <p className={`text-zinc-700 ${alreadyRequested || heldDeposit ? 'mb-3' : 'mb-8'}`}>
-          {t('done.body')}
+          {t('done.body', { hours: replyHours })}
         </p>
         {alreadyRequested && (
           <p className={`text-zinc-700 ${heldDeposit ? 'mb-3' : 'mb-8'}`}>
@@ -1024,7 +1027,7 @@ export function BookingWizard({ services, offerings, categories, stylists, close
 
           {depositDue && (
             <div className="space-y-4">
-              <DepositTerms t={t} amount={formatPrice(depositDue.depositPence)} startsWithin24Hours={startsWithin24Hours} startsWithinRefundNotice={startsWithinRefundNotice} />
+              <DepositTerms t={t} amount={formatPrice(depositDue.depositPence)} startsWithin24Hours={startsWithin24Hours} startsWithinRefundNotice={startsWithinRefundNotice} replyHours={replyHours} />
               {cardPayable && payment.square ? (
                 <DepositCardForm square={payment.square} phone={closedContact.phone} onCardChange={setDepositCard} />
               ) : (

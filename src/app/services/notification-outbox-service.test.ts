@@ -800,3 +800,62 @@ test('an online request\'s first salon alert is written under the key the lapse 
   assert.deepEqual(keys, [onlineRequestAlertKey('cm-online'), 'appointment/cm-pencil/1/SALON_ALERT']);
   assert.notEqual(keys[1], onlineRequestAlertKey('cm-pencil'));
 });
+
+// Reply deadline (owner decision 2026-12-10): the staff reminder carries its
+// deadline to the email, and goes only while the request can still be answered.
+test('a reply reminder reaches the email with its deadline, and is dropped once answered or past the deadline', async () => {
+  for (const [label, status, replyBy, expected] of [
+    ['still waiting', 'PENDING', '2026-09-11T20:00:00.000Z', 'SENT'],
+    ['answered', 'CONFIRMED', '2026-09-11T20:00:00.000Z', 'SKIPPED'],
+    ['deadline passed', 'PENDING', '2026-09-11T11:00:00.000Z', 'SKIPPED'],
+  ] as const) {
+    const f = fixture({ unprepared: true });
+    f.row.kind = 'SALON_REPLY_REMINDER';
+    f.row.eventKey = 'appointment/a/0/SALON_REPLY_REMINDER';
+    f.db.appointment.findUnique = async () => ({ id: 'a', status, date: new Date('2026-09-12T12:00:00Z'), notificationVersion: 0, review: null });
+    const payload = JSON.parse(f.row.payloadJson);
+    payload.options = { replyBy };
+    f.row.payloadJson = JSON.stringify(payload);
+    const prepared: { kind: string; options: { replyBy?: unknown } }[] = [];
+    const service = loadServerModule<typeof import('./notification-outbox-service')>('src/app/services/notification-outbox-service.ts', {
+      '@/app/lib/prisma': f.db,
+      './email-service': {
+        prepareAppointmentEmail: async (kind: string, _appointment: unknown, options: { replyBy?: unknown }) => {
+          prepared.push({ kind, options });
+          return { from: 'f', to: 'salon@example.com', subject: 's', html: 'h' };
+        },
+        sendPreparedEmail: async () => undefined,
+      },
+    });
+    await service.dispatchPendingNotifications({ db: f.db as never, now: f.now });
+    assert.equal(f.row.status, expected, label);
+    if (expected === 'SENT') {
+      assert.equal(prepared[0].kind, 'SALON_REPLY_REMINDER');
+      assert.ok(prepared[0].options.replyBy instanceof Date);
+      assert.equal((prepared[0].options.replyBy as Date).toISOString(), replyBy);
+    } else {
+      assert.equal(prepared.length, 0, label);
+    }
+  }
+});
+
+test('a reply reminder is a salon email and is queued with its deadline', async () => {
+  const payloads: string[] = [];
+  const db = {
+    notificationDelivery: {
+      findUnique: async () => null,
+      upsert: async ({ create }: { create: { payloadJson: string } }) => { payloads.push(create.payloadJson); return { id: 'n' }; },
+    },
+    appointment: {},
+    siteSettings: { findUnique: async () => ({ salonNotificationLocale: 'zh-HK' }) },
+  };
+  const service = loadServerModule<typeof import('./notification-outbox-service')>('src/app/services/notification-outbox-service.ts', { '@/app/lib/prisma': db });
+  await service.enqueueAppointmentNotification(db as never, 'SALON_REPLY_REMINDER', {
+    id: 'a', date: new Date('2026-09-12T12:00:00Z'), priceAtBooking: null, durationAtBooking: 60, notificationVersion: 0, notes: null,
+    // A walk-in placeholder address still alerts the salon; this is the salon's mail.
+    user: { email: 'walk-in@walk-in.invalid', name: 'Amy' }, stylist: { name: 'Ivan' }, service: { name: 'Cut', duration: 60 },
+  }, { replyBy: new Date('2026-09-11T20:00:00Z') });
+  const payload = JSON.parse(payloads[0]);
+  assert.equal(payload.locale, 'zh-HK', 'the salon’s notification language');
+  assert.equal(payload.options.replyBy, '2026-09-11T20:00:00.000Z');
+});

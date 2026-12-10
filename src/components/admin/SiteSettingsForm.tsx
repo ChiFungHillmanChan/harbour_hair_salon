@@ -14,6 +14,7 @@ import { LOCALES } from '@/i18n/config';
 import { useT } from '@/i18n/client';
 import { rich } from '@/i18n/rich';
 import { clearDraft, usePreservedForm } from '@/i18n/draft-store';
+import { PendingResponseHoursField } from './PendingResponseHoursField';
 
 /**
  * Everything except the homepage hero text, which has its own bilingual editor.
@@ -202,6 +203,7 @@ export function SiteSettingsForm({ settings, bookingLockedForPayments = false }:
             </p>
           )}
         </div>
+        <PendingResponseHoursField defaultValue={settings.pendingResponseHours} />
       </section>
 
       <section id="settings-deposits" className="scroll-mt-20 bg-white border border-zinc-200 rounded-lg p-3 space-y-4 sm:p-6 sm:space-y-5">

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { safeCompare } from '../reminders/reminder-window';
 import { runHousekeeping } from '@/app/services/housekeeping-service';
 import { lapseStartedPendingRequests } from '@/app/services/pending-request-lapse';
+import { readPendingResponseHours } from '@/app/services/pending-reply-deadline';
 import { reconcilePayments } from '@/app/services/payment-reconciliation';
 import { runGoogleCalendarJob } from '@/app/services/google-calendar-job';
 import { describeFault } from '@/app/lib/fault';
@@ -46,7 +47,8 @@ export async function GET(request: NextRequest) {
   // then kept). Never fails the retention run.
   let requests = { lapsed: 0, failed: 0 };
   try {
-    requests = await lapseStartedPendingRequests(new Date(), { takenDeposits: true });
+    // The salon's reply deadline too (2026-12-10): one that passed overnight lapses here.
+    requests = await lapseStartedPendingRequests(new Date(), { takenDeposits: true, replyHours: await readPendingResponseHours() });
   } catch (error) {
     console.error('Booking-request lapse in housekeeping failed:', error instanceof Error ? error.name : 'unknown');
     requests = { lapsed: 0, failed: 1 };

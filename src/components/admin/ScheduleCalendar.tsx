@@ -26,6 +26,7 @@ import type { DepositView } from '@/app/lib/deposit-display';
 import { formatGBP } from '@/app/services/pricing/money';
 import { HTML_LANG } from '@/i18n/config';
 import { DepositChip } from './DepositChip';
+import { PendingReplyDeadline } from './PendingReplyDeadline';
 import { useLocale, useT } from '@/i18n/client';
 import { useLocalizedRouter } from '@/i18n/navigation';
 import { useDraftState } from '@/i18n/draft-store';
@@ -693,6 +694,7 @@ export function ScheduleCalendar({
                   </button>
                   <p className="text-sm text-zinc-600">{t('appointment.withStylist', { service: appt.service.name, stylist: appt.stylist.name })}</p>
                   {appt.deposit && <DepositChip deposit={appt.deposit} t={t} className="mt-1" />}
+                  <PendingReplyDeadline replyBy={appt.replyBy} t={t} />
                 </div>
                 <PendingActions apptId={appt.id} started={hasAppointmentStarted(appt.date)} deposit={appt.deposit} onDone={() => router.refresh()} />
               </div>

@@ -73,11 +73,11 @@ export function toEmailAppointment(input: LegacyEmailAppointment | EmailAppointm
 
 export type AppointmentEmailKind = 'REQUEST_RECEIVED' | 'SALON_ALERT' | 'CONFIRMATION' | 'CANCELLATION' | 'RESCHEDULE' | 'REMINDER' | 'REVIEW_REQUEST'
   | 'RESCHEDULE_REQUEST_RECEIVED' | 'SALON_RESCHEDULE_ALERT' | 'RESCHEDULE_DECLINED' | 'RESCHEDULE_LAPSED' | 'REQUEST_LAPSED'
-  | 'LATE_CANCELLED' | 'DEPOSIT_REFUNDED';
+  | 'SALON_REPLY_REMINDER' | 'LATE_CANCELLED' | 'DEPOSIT_REFUNDED';
 
 /** Kinds addressed to the salon (its address and language), never the customer. */
 export function isSalonEmailKind(kind: AppointmentEmailKind): boolean {
-  return kind === 'SALON_ALERT' || kind === 'SALON_RESCHEDULE_ALERT';
+  return kind === 'SALON_ALERT' || kind === 'SALON_RESCHEDULE_ALERT' || kind === 'SALON_REPLY_REMINDER';
 }
 
 /** Kinds that belong to one reschedule request (keyed by its `requestedAt`). */
@@ -157,6 +157,14 @@ export type AppointmentEmailOptions = {
    * out before anyone confirmed it, while the requested time is still ahead.
    */
   holdExpired?: boolean;
+  /**
+   * REQUEST_LAPSED only: closed because staff did not answer within the
+   * salon's reply deadline (SiteSettings.pendingResponseHours, owner decision
+   * 2026-12-10) while the requested time was still ahead.
+   */
+  replyDeadline?: boolean;
+  /** SALON_REPLY_REMINDER only: when the request must be answered by (pending-reply-deadline.ts). */
+  replyBy?: Date;
   /**
    * RESCHEDULE and CANCELLATION: the customer asked to move the booking less
    * than DEPOSIT_REFUND_NOTICE_HOURS before it, so its taken deposit stays kept
@@ -417,7 +425,8 @@ export function appointmentEmailContent(
         subject: t('requestLapsed.subject'),
         preview: t('requestLapsed.preview', { service, date }),
         eyebrow: t('requestLapsed.eyebrow'), title: t('requestLapsed.title'),
-        intro: options.holdExpired ? t('requestLapsed.introHoldExpired', { date, time }) : t('requestLapsed.intro', { date, time }),
+        intro: options.replyDeadline ? t('requestLapsed.introNoReply', { date, time })
+          : options.holdExpired ? t('requestLapsed.introHoldExpired', { date, time }) : t('requestLapsed.intro', { date, time }),
         details: [labels('service', service), labels('stylist', appointment.stylist.name), labels('requestedDate', date), labels('requestedTime', time), ...(deposit ? [deposit.row] : [])],
         callout: options.salonPhone ? { title: t('rescheduleAnotherTime.calloutTitle'), body: t('rescheduleAnotherTime.calloutBody', { phone: options.salonPhone }) } : undefined,
         cta: { label: t('requestLapsed.cta'), href: url(locale, '/book') },
@@ -535,6 +544,29 @@ export function appointmentEmailContent(
           { label: t('labels.email'), value: appointment.user.email },
           { label: t('labels.phone'), value: appointment.user.phone || t('values.notProvided') },
           ...(appointment.notes ? [{ label: t('labels.notes'), value: appointment.notes }] : []),
+        ],
+        cta: { label: t('salonAlert.cta'), href: url(locale, '/admin') },
+        footnotes: [t('salonAlert.footnote')],
+        reference: t('common.referenceShort', { reference }),
+      };
+    }
+    case 'SALON_REPLY_REMINDER': {
+      // Halfway to a request's reply deadline, nobody has answered it
+      // (pending-reply-deadline.ts): staff mail, like the new-request alert.
+      if (!options.replyBy) throw new Error('Reply reminder requires the reply deadline');
+      const customer = name || t('values.nameNotGiven');
+      const replyBy = `${formatSalonLongDate(locale, options.replyBy)} ${formatSalonClock(locale, options.replyBy)}`;
+      return {
+        ...base,
+        greeting: null,
+        subject: t('salonReplyReminder.subject', { time: formatSalonClock(locale, options.replyBy) }),
+        preview: t('salonReplyReminder.preview', { customer, service, replyBy }),
+        eyebrow: t('salonReplyReminder.eyebrow'), title: t('salonReplyReminder.title'), intro: t('salonReplyReminder.intro', { replyBy }),
+        details: [
+          labels('service', service), labels('date', date), labels('time', time), labels('stylist', appointment.stylist.name),
+          { label: t('labels.customer'), value: customer },
+          { label: t('labels.phone'), value: appointment.user.phone || t('values.notProvided') },
+          { label: t('labels.replyBy'), value: replyBy },
         ],
         cta: { label: t('salonAlert.cta'), href: url(locale, '/admin') },
         footnotes: [t('salonAlert.footnote')],

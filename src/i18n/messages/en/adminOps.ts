@@ -314,6 +314,7 @@ const adminOps = {
         LATE_CANCELLED: 'Late arrival — cancelled',
         DEPOSIT_REFUNDED: 'Deposit refunded',
         SALON_ALERT: 'Salon alert',
+        SALON_REPLY_REMINDER: 'Reply reminder (salon)',
         CONFIRMATION: 'Confirmation',
         CANCELLATION: 'Cancellation',
         RESCHEDULE: 'Reschedule',

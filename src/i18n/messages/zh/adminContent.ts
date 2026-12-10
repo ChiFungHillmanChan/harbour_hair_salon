@@ -461,6 +461,7 @@ const adminContent: Localized<Messages['adminContent']> = {
       paymentsLocked: '<strong>未設定 Square 正式環境憑證前，網上預約會保持鎖定。</strong>網上預約申請須經 Square 收取信用卡訂金，因此設定前不能開啟此開關；Square 測試（sandbox）憑證不會令正式網站開放預約。顧客仍可致電或透過下方預約平台預約。',
       offWarning: '<strong>網上預約現正關閉。</strong>開啟前請先設定<hours>營業時間</hours>——如下方任何預約平台仍在出售相同的座位，請先檢查<integrations>整合設定</integrations>：沒有雙向日曆同步，同一時段可能會被重複預約。',
       betaHelp: '網上預約關閉期間，以下已登入的帳戶仍可在網上預約（須付信用卡訂金）。每行一個電郵地址，最多 {max} 個。即使預約電郵已關閉，他們的預約電郵仍會照常發送。其他人仍會看到列出店舖電話及 Fresha／Treatwell 連結的頁面。',
+      replyHoursHelp: '網上預約申請如在此時數內（按實際時間計算，包括晚上及週末；{min}–{max}）無人確認或拒絕，便會失效：系統會電郵通知顧客、釋放該時段，並解除信用卡上的預留款項。到一半時間時，店舖會收到一封提醒電郵。系統於 UTC 03:15 及 UTC 08:00 至 19:30 每半小時檢查一次，因此在夜間到期的申請會於下一次檢查時失效。由職員自行預留（pencil in）的預約不會提早失效。顧客會在預約頁面及預約條款中看到此時數。',
       betaPaymentsLocked: 'Beta 預約同樣需要 Square 正式環境憑證：設定前，測試用戶亦會和其他人一樣看到暫停預約頁面。',
     },
     deposits: {
@@ -518,6 +519,7 @@ const adminContent: Localized<Messages['adminContent']> = {
       freshaUrl: 'Fresha 網址',
       booksyUrl: 'Booksy 網址',
       salonNotificationLocale: '店舖通知電郵語言',
+      pendingResponseHours: '回覆預約申請期限（小時）',
       depositPercent: '訂金（價格的百分比）',
       depositMinimumServicePence: '收取訂金的最低服務價格（£）',
       bookingBetaEmails: 'Beta 測試用戶',
@@ -530,6 +532,7 @@ const adminContent: Localized<Messages['adminContent']> = {
       PHONE: '電話號碼只可包含數字、空格及 + - ( )',
       LOCALE: '請選擇英文或繁體中文。',
       DEPOSIT_PERCENT: '請輸入 0 至 100 的整數。',
+      RESPONSE_HOURS: '請輸入 {min} 至 {max} 之間的整數小時。',
       MONEY: '請輸入有效金額，例如 30 或 30.50。',
       BETA_EMAIL: '「{email}」不是有效的電郵地址。',
       BETA_PLACEHOLDER: '「{email}」是無電郵顧客或已刪除資料的佔位地址，並非真實電郵地址。',

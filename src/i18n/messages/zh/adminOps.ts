@@ -310,6 +310,7 @@ const adminOps: Localized<Messages['adminOps']> = {
         LATE_CANCELLED: '遲到取消',
         DEPOSIT_REFUNDED: '訂金已退還',
         SALON_ALERT: '店方通知',
+        SALON_REPLY_REMINDER: '回覆提醒（店方）',
         CONFIRMATION: '預約確認',
         CANCELLATION: '取消預約',
         RESCHEDULE: '預約改期',

@@ -281,3 +281,43 @@ test('dialog services load offering names and published translations without cha
   assert.equal(result.services[1].offering, null);
   assert.deepEqual(translationQueries.map((query) => query.entityType), ['SERVICE', 'SERVICE_OFFERING']);
 });
+
+// Reply deadline (owner decision 2026-12-10): each online request in the
+// "awaiting confirmation" list carries when staff must answer it by; a staff
+// pencil-in (no version-0 salon alert) never lapses early, so it carries none.
+test('pending requests carry their reply deadline from the live setting; pencil-ins and an unreadable setting carry none', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const made = new Date('2026-12-14T09:00:00Z');
+  const pending = [
+    { id: 'online-far', date: new Date('2026-12-20T10:00:00Z'), createdAt: made, notifications: [{ id: 'n1' }], status: 'PENDING', user: { name: 'A' }, stylist: { name: 'S' }, service: { name: 'Cut' } },
+    { id: 'online-soon', date: new Date('2026-12-14T15:00:00Z'), createdAt: made, notifications: [{ id: 'n2' }], status: 'PENDING', user: { name: 'B' }, stylist: { name: 'S' }, service: { name: 'Cut' } },
+    { id: 'pencil', date: new Date('2026-12-20T10:00:00Z'), createdAt: made, notifications: [], status: 'PENDING', user: { name: 'C' }, stylist: { name: 'S' }, service: { name: 'Cut' } },
+  ];
+  const selects: Record<string, unknown>[] = [];
+  const load = (settings: () => Promise<unknown>) => loadServerModule<typeof import('./admin-calendar-data')>('src/app/services/admin-calendar-data.ts', {
+    '@/app/lib/prisma': { __esModule: true, getDatabaseProvider: () => 'postgresql', default: {
+      appointment: {
+        findMany: async (query: { where: { status?: string }; select: Record<string, unknown> }) => {
+          if (query.where.status !== 'PENDING') return [];
+          selects.push(query.select);
+          return pending;
+        },
+        groupBy: async () => [], count: async () => 3,
+      },
+      siteSettings: { findUnique: settings },
+      $queryRaw: async () => [{}],
+    } },
+    '@/app/lib/session': { requireAdmin: async () => ({ role: 'ADMIN' }) },
+    './integration-readiness': { getTreatwellSyncCoverage: async () => ({ warning: null }) },
+  });
+  const result = await load(async () => ({ pendingResponseHours: 24 })).getAdminCalendarData({ date: '2026-12-14', view: 'year' });
+  assert.deepEqual(result.pendingAppointments.map((row) => [row.id, row.replyBy]), [
+    ['online-far', '2026-12-15T09:00:00.000Z'],
+    ['online-soon', '2026-12-14T15:00:00.000Z'],
+    ['pencil', null],
+  ]);
+  assert.equal('notifications' in result.pendingAppointments[0], false, 'nothing but the deadline reaches the board');
+  assert.deepEqual(selects[0].notifications, { where: { eventKey: { endsWith: '/0/SALON_ALERT' } }, select: { id: true }, take: 1 });
+  const unreadable = await load(async () => { throw new Error('cold start'); }).getAdminCalendarData({ date: '2026-12-14', view: 'year' });
+  assert.deepEqual(unreadable.pendingAppointments.map((row) => row.replyBy), [null, null, null]);
+});

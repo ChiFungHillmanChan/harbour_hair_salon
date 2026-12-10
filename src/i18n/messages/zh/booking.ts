@@ -111,7 +111,7 @@ const booking: Localized<Messages['booking']> = {
     rest: '餘款（於店內支付）',
     restVatExcluded: '未含 VAT',
     restMayChange: '最終價錢於諮詢時確定',
-    payNothingNow: '你現在毋須付款。我們會先在你的信用卡預留款項，只有在本店確認你的預約後，才會收取 {amount} 訂金；如本店拒絕或未有確認你的申請，預留款項會被解除。',
+    payNothingNow: '你現在毋須付款。我們會先在你的信用卡預留款項，只有在本店確認你的預約後，才會收取 {amount} 訂金；如本店拒絕你的申請，或未有在 {hours} 小時內確認，申請便會失效，預留款項會被解除。',
     refund: '於預約前最少 {hours} 小時取消可獲全數退款。',
     lateOrNoShow: '如你在預約前不足 {hours} 小時取消、缺席預約，或遲到超過 {minutes} 分鐘而沒有通知本店，本店會保留訂金。',
     soonWarning: '你的預約距今不足 {hours} 小時：本店確認後，預約將無法於網上取消；如你取消預約，訂金不予退還。',
@@ -132,7 +132,7 @@ const booking: Localized<Messages['booking']> = {
   },
   done: {
     title: '已收到預約申請！',
-    body: '你的申請已送交本店，確認後我們會即時以電郵通知你。',
+    body: '你的申請已送交本店。本店會在 {hours} 小時內確認，確認後會即時以電郵通知你；如未能及時確認，申請便會失效，你信用卡上如有預留款項亦會解除。',
     alreadyRequested: '你已為這個時間提交過預約申請——請到「我的預約」查看。',
     depositHeld: '我們已在你的信用卡預留 {amount}，只有在本店確認你的預約後才會扣款。',
     viewBookings: '查看我的預約',

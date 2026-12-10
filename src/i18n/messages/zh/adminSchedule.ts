@@ -66,6 +66,9 @@ const adminSchedule: Localized<Messages['adminSchedule']> = {
     decline: '拒絕',
     declineConfirm: '確定拒絕此預約申請？顧客需要重新預約。',
     expired: '時間已過，無法再確認',
+    replyWithin: { other: '{count} 小時內要回覆' },
+    replyOverdue: '回覆時間已過：下次檢查時會失效（之前仍然可以確認）',
+    replyBy: '如 {at} 前未回覆便會失效',
   },
   rescheduleRequests: {
     stat: '改期申請',

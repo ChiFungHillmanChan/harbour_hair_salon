@@ -20,6 +20,7 @@ test('housekeeping runs by default, needs authentication, and stops only when ex
     const route = loadServerModule<{ GET(request: NextRequest): Promise<Response> }>('src/app/api/cron/housekeeping/route.ts', {
       '@/app/services/housekeeping-service': { runHousekeeping: async () => { runs++; order.push('retention'); return { scrubbed: 1 }; } },
       '@/app/services/pending-request-lapse': { lapseStartedPendingRequests: async (_at: Date, options: unknown) => { lapses++; lapseOptions.push(options); order.push('lapse'); return { lapsed: 2, failed: 0 }; } },
+      '@/app/services/pending-reply-deadline': { readPendingResponseHours: async () => { order.push('reply-hours'); return 24; } },
       '@/app/services/payment-reconciliation': { reconcilePayments: async () => { order.push('payments'); return reconciled; } },
       '@/app/services/google-calendar-job': { runGoogleCalendarJob: async (run: string, input: { deadline: number; renew?: boolean }) => {
         order.push(`google:${run}`);
@@ -46,14 +47,16 @@ test('housekeeping runs by default, needs authentication, and stops only when ex
     // are reconciled last, on the same wake.
     assert.deepEqual(await response.json(), { scrubbed: 1, requestsLapsed: 2, requestLapseFailed: 0, payments: reconciled, googleCalendar: { skipped: 'disabled' } });
     // The Google Calendar run comes last, so the lapses above reach Google in the same wake.
-    assert.deepEqual(order, ['retention', 'lapse', 'payments', 'google:daily']);
+    // The reply deadline (2026-12-10) is read from the live settings right before the lapses.
+    assert.deepEqual(order, ['retention', 'reply-hours', 'lapse', 'payments', 'google:daily']);
     // The watch channel is only renewed near its expiry: replacing it every night is Sync now's job, not this one's.
     assert.deepEqual(renews, [false]);
     assert.equal(runs, 1);
     assert.equal(lapses, 1);
     // Review I-E: only this daily run lapses requests whose deposit was taken
     // (12 hours after their appointment ended), never the notifications cron.
-    assert.deepEqual(lapseOptions, [{ takenDeposits: true }]);
+    // It also applies the salon's reply deadline, so one that passed overnight lapses here.
+    assert.deepEqual(lapseOptions, [{ takenDeposits: true, replyHours: 24 }]);
   } finally {
     for (const [key, value] of Object.entries({ CRON_SECRET: previous.cron, HOUSEKEEPING_ENABLED: previous.housekeeping, NOTIFICATIONS_ENABLED: previous.notifications })) {
       if (value === undefined) delete process.env[key]; else process.env[key] = value;
@@ -72,6 +75,7 @@ test('a failing booking-request lapse never hides a successful housekeeping run'
     const route = loadServerModule<{ GET(request: NextRequest): Promise<Response> }>('src/app/api/cron/housekeeping/route.ts', {
       '@/app/services/housekeeping-service': { runHousekeeping: async () => ({ scrubbed: 0 }) },
       '@/app/services/pending-request-lapse': { lapseStartedPendingRequests: async () => { throw new Error('database unavailable'); } },
+      '@/app/services/pending-reply-deadline': { readPendingResponseHours: async () => 24 },
       '@/app/services/payment-reconciliation': { reconcilePayments: async () => { reconciled++; throw new Error('database unavailable'); } },
       '@/app/services/google-calendar-job': { runGoogleCalendarJob: async () => { google++; throw new Error('database unavailable'); } },
     });
@@ -100,6 +104,7 @@ test('a failing retention run still lets the lapses, payment checks and Google r
       // A cold Neon start (P1001) on the first query of the night, or one retention phase failing.
       '@/app/services/housekeeping-service': { runHousekeeping: async () => { order.push('retention'); throw new Error('Housekeeping failed'); } },
       '@/app/services/pending-request-lapse': { lapseStartedPendingRequests: async () => { order.push('lapse'); return { lapsed: 1, failed: 0 }; } },
+      '@/app/services/pending-reply-deadline': { readPendingResponseHours: async () => 24 },
       '@/app/services/payment-reconciliation': { reconcilePayments: async () => { order.push('payments'); return reconciled; } },
       '@/app/services/google-calendar-job': { runGoogleCalendarJob: async () => { order.push('google:daily'); return { skipped: 'disabled' }; } },
     });
@@ -163,6 +168,7 @@ function housekeepingWithRealJob(options: { enabled: boolean; channelThrows?: bo
   const route = loadServerModule<{ GET(request: NextRequest): Promise<Response> }>('src/app/api/cron/housekeeping/route.ts', {
     '@/app/services/housekeeping-service': { runHousekeeping: async () => { order.push('retention'); return { scrubbed: 0 }; } },
     '@/app/services/pending-request-lapse': { lapseStartedPendingRequests: async () => { order.push('lapse'); return { lapsed: 0, failed: 0 }; } },
+    '@/app/services/pending-reply-deadline': { readPendingResponseHours: async () => 24 },
     '@/app/services/payment-reconciliation': { reconcilePayments: async () => { order.push('payments'); return { skipped: true }; } },
     '@/app/services/google-calendar-job': job,
   });
