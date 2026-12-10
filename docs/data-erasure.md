@@ -26,6 +26,20 @@ within the first month). No fee. ICO guidance:
 5. **Erase the copies the website cannot reach** (see "Outside this tool").
 6. **Record it** (see "Record").
 
+## Before the transaction: treatment photos and videos
+
+The customer record's photos and videos (Admin → Customers, plan §4) are files in
+private object storage (Cloudflare R2), not in the database. Once the request
+passes every check below (not an administrator, not already erased, the typed
+confirmation matches, no upcoming booking), the tool deletes **every** stored
+file of the customer's treatment records, ones staff had already deleted
+included, each up to three tries. Only when storage has confirmed all of them
+does the database transaction run. If any file could not be deleted, or no
+storage is configured while the customer has files, **nothing is erased** and
+the admin is told how many failed: try again a few minutes later (nothing is
+ever skipped silently). If a photo was added between the file deletion and the
+transaction, the erasure stops with "changed" and a retry deletes it too.
+
 ## What the tool does (one database transaction)
 
 | Data | Result |
@@ -37,11 +51,13 @@ within the first month). No fee. ICO guidance:
 | Sessions | Ended (session version bumped) |
 | Google sign-in link, password-reset links | Deleted (email-verification links are signed for the old address, so they stop working) |
 | MFA secrets / recovery codes | Cleared (customers do not normally have them) |
+| Treatment records (what was done, colour formula, notes) and their photo/video rows | Deleted (the files were deleted from storage first, above) |
+| Long-term customer notes, photo/video consent | Cleared |
 | Notes and email language on their appointments | Cleared |
 | Queued and sent email copies (notification outbox) | Unsent mail is cancelled (`SKIPPED`); every stored copy is emptied (`{}`) |
 | Google Calendar copies of their bookings | Marked for re-rendering in the same transaction and rewritten with the anonymised name, without phone or notes; the calendar-sync cron retries any that Google could not take (when the sync is on, `docs/google-calendar-setup.md`) |
 | Resend marketing audience | Contact removed, if `RESEND_AUDIENCE_ID` is configured |
-| Audit trail | `USER.ERASED` event: who, when, which account id, and counts only |
+| Audit trail | `USER.ERASED` event: who, when, which account id, and counts only (including `treatmentRecords` and `mediaFiles`) |
 
 It refuses: administrator accounts, your own account, an account already
 erased, and customers with upcoming PENDING/CONFIRMED bookings.
@@ -96,6 +112,10 @@ someone.)
   customer's details — delete them. Resend keeps its own sent-email log for its
   retention period.
 - **Anything else**: phone/WhatsApp contacts, paper notes, exported files.
+- **Photo storage (R2)**: deleted objects are gone at once; R2 keeps no bin. Photos and
+  videos staff saved elsewhere (their phone's camera roll, WhatsApp) must be deleted by hand.
+- **Retention**: even without a request, treatment records, photos and videos are deleted by
+  the daily housekeeping run 2 years after the customer's last visit (privacy notice).
 - **Backups**: Neon's restore history ages out by itself. The pre-deploy
   snapshot branches (`predeploy-*`, made by the deploy workflow when
   `NEON_API_KEY` is set) are full copies of production; they are pruned after

@@ -70,6 +70,7 @@ function dialog(
     './RescheduleRequestActions': { RescheduleRequestActions: () => null },
     './DepositRecheckButton': { DepositRecheckButton: Recheck },
     './DepositSettleRefundButton': { DepositSettleRefundButton: SettleOutside },
+    './customers/CustomerRecordSummary': { CustomerRecordSummary: () => null },
     './ConsultationCreditOption': {
       ConsultationCreditOption: CreditOption,
       useConsultationCreditPreview: (lookup: unknown) => { lookups.push(lookup); return creditPreview(lookup); },

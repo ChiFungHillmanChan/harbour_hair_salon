@@ -11,6 +11,7 @@ import { RescheduleRequestActions } from './RescheduleRequestActions';
 import { DepositChip } from './DepositChip';
 import { DepositRecheckButton } from './DepositRecheckButton';
 import { DepositSettleRefundButton } from './DepositSettleRefundButton';
+import { CustomerRecordSummary } from './customers/CustomerRecordSummary';
 import {
   ConsultationCreditOption,
   useConsultationCreditPreview,
@@ -547,6 +548,7 @@ export function AppointmentDialog({
               ) : (
                 <p className="mt-1 text-zinc-500">{t('dialog.noCustomerContact')}</p>
               )}
+              <CustomerRecordSummary appointmentId={target.appointmentId} />
             </div>
           ) : (
             <fieldset>

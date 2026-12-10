@@ -28,6 +28,7 @@ const admin: Localized<Messages['admin']> = {
     offers: '優惠',
     reviews: '評論',
     journal: '網誌',
+    customers: '客人',
     users: '管理員帳戶',
     settings: '網站設定',
     integrations: '整合設定',
