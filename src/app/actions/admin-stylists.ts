@@ -129,6 +129,8 @@ function refreshStylistPages(...slugs: (string | null)[]) {
   revalidateAllLocales(revalidatePath, '/stylists');
   for (const slug of new Set(slugs)) if (slug) revalidateAllLocales(revalidatePath, `/stylists/${slug}`);
   revalidateAllLocales(revalidatePath, '/');
+  // A signed-out /book shows the stylists from the Data Cache (booking-page-cache.ts).
+  revalidateAllLocales(revalidatePath, '/book');
   revalidateAllLocales(revalidatePath, '/admin/stylists');
   revalidatePath('/sitemap.xml');
 }

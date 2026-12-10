@@ -144,7 +144,7 @@ function RegisterFormInner() {
 
         <div className="text-center text-sm text-zinc-500">
           {t('register.haveAccount')}{' '}
-          <Link href="/auth/signin" className="font-semibold text-zinc-900 hover:text-zinc-700">
+          <Link href={redirectParam ? `/auth/signin?redirect=${encodeURIComponent(redirectParam)}` : '/auth/signin'} className="font-semibold text-zinc-900 hover:text-zinc-700">
             {t('register.signIn')}
           </Link>
           {' · '}

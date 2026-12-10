@@ -123,5 +123,8 @@ export async function confirmEmailVerification(_prev: ConfirmEmailState, formDat
       return { status: 'error', message: t('verifyEmail.CONFIRM_FAILED') };
     }
   }
-  redirect(await localizedPath(`/auth/verify-email?status=${status}`));
+  // The page the link was sent from (the booking wizard with its choices,
+  // plan §5 A0) rides along, so the outcome page can continue there.
+  const next = claim?.next ? `&next=${encodeURIComponent(claim.next)}` : '';
+  redirect(await localizedPath(`/auth/verify-email?status=${status}${next}`));
 }

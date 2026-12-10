@@ -566,7 +566,7 @@ export function appointmentEmailContent(
  * confirm page in the mail's language, where a button records the proof:
  * opening the link alone changes nothing, so mail scanners cannot confirm it.
  */
-export function emailVerificationContent(token: string, expiresInHours: number, locale: Locale): EmailContent {
+export function emailVerificationContent(token: string, expiresInHours: number, locale: Locale, code: { code: string; expiresInMinutes: number } | undefined = undefined): EmailContent {
   const t = translator(locale, 'emails');
   return {
     locale,
@@ -577,10 +577,16 @@ export function emailVerificationContent(token: string, expiresInHours: number, 
     title: t('emailVerification.title'),
     // Never the account name: whoever registered the address typed it, and this mail goes to that address.
     greeting: t('common.greetingNoName'),
-    intro: t('emailVerification.intro'),
+    intro: t(code ? 'emailVerification.introWithCode' : 'emailVerification.intro'),
     details: [],
+    // The 6-digit code for the booking page's panel (plan §5 A0), when one was issued.
+    ...(code ? { callout: { title: t('emailVerification.codeTitle'), body: code.code } } : {}),
     cta: { label: t('emailVerification.cta'), href: `${url(locale, '/auth/verify-email/confirm')}?token=${encodeURIComponent(token)}` },
-    footnotes: [t('emailVerification.expiry', { hours: expiresInHours }), t('emailVerification.ignore')],
+    footnotes: [
+      ...(code ? [t('emailVerification.codeExpiry', { minutes: code.expiresInMinutes })] : []),
+      t('emailVerification.expiry', { hours: expiresInHours }),
+      t('emailVerification.ignore'),
+    ],
     address: t('common.address'),
   };
 }
