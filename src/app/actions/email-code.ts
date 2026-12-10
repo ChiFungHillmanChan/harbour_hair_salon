@@ -7,7 +7,7 @@ import { createRateLimiter, emailSendDailyLimiter } from '@/app/lib/rate-limit';
 import { EMAIL_VERIFICATION_SELECT, hasVerifiedEmail } from '@/app/lib/email-verification';
 import { normalizeEmailCode } from '@/app/lib/email-verification-code';
 import { sanitizeRedirect } from '@/app/lib/redirect';
-import { issueEmailVerificationCode, redeemEmailVerificationCode } from '@/app/services/email-verification-code';
+import { issueEmailVerificationCode, redeemEmailVerificationCode, withdrawEmailVerificationCode } from '@/app/services/email-verification-code';
 import { sendEmailVerification } from '@/app/services/email-service';
 import { getActionT } from '@/i18n/request';
 
@@ -33,7 +33,8 @@ function clientIp(headersList: Headers): string {
 // then the shared daily email budget.
 const codeSendLimiter = createRateLimiter({ prefix: 'rl:verify-code-send', limit: 3, windowSeconds: 60 * 60 });
 const codeSendIpLimiter = createRateLimiter({ prefix: 'rl:verify-code-send-ip', limit: 5, windowSeconds: 60 * 60 });
-// Guessing: every code also stops after 5 tries (EMAIL_CODE_MAX_ATTEMPTS);
+// Guessing: every code also stops after 3 tries (EMAIL_CODE_MAX_ATTEMPTS), and
+// an account gets at most 5 codes a day, counted in the database;
 // these cap the tries across codes, per account and per client.
 const codeAttemptLimiter = createRateLimiter({ prefix: 'rl:verify-code-try', limit: 10, windowSeconds: 15 * 60 });
 const codeAttemptIpLimiter = createRateLimiter({ prefix: 'rl:verify-code-try-ip', limit: 20, windowSeconds: 15 * 60 });
@@ -63,11 +64,20 @@ export async function sendEmailVerificationCode(_prev: EmailCodeState, formData:
   }
 
   const returnPath = formData.get('returnPath');
+  let code: string | null;
   try {
-    const code = await issueEmailVerificationCode(prisma, user);
+    code = await issueEmailVerificationCode(prisma, user);
+  } catch (error) {
+    console.error('Verification code failed:', error);
+    return { status: 'error', message: t('code.SEND_FAILED') };
+  }
+  if (code === null) return { status: 'error', message: t('code.SEND_DAILY_LIMIT') };
+  try {
     await sendEmailVerification(user, t.locale, { code, returnPath: typeof returnPath === 'string' ? sanitizeRedirect(returnPath) : undefined });
   } catch (error) {
     console.error('Verification code email failed:', error);
+    // Nobody received it, so nobody may guess it.
+    await withdrawEmailVerificationCode(prisma, user).catch((withdrawError) => console.error('Verification code withdrawal failed:', withdrawError));
     return { status: 'error', message: t('code.SEND_FAILED') };
   }
   return { status: 'sent' };

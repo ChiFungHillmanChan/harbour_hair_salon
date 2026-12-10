@@ -12,8 +12,13 @@ import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
  * stops working if the account's email changes, as a link does.
  *
  * A code is short, so it is guarded by everything around it: 10 minutes of
- * life, 5 attempts, rate-limited sends and attempts, and a new code replaces
- * every older one (services/email-verification-code.ts).
+ * life, 3 attempts, at most 5 codes a day per account (counted in the
+ * database, so the budget holds even when Redis is down: 15 guesses a day
+ * against a million codes), rate-limited sends and attempts, and a new code
+ * replaces every older one (services/email-verification-code.ts). Security
+ * review 2026-12-10: a guessed code would let a password someone planted on
+ * an unproven address survive a later Google sign-in (lib/google-oauth.ts
+ * `decideGoogleLink`), so the daily budget must not depend on Redis.
  *
  * Deliberately not `server-only` (tests load it in plain Node); `node:crypto`
  * keeps it out of browser bundles.
@@ -21,7 +26,9 @@ import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
 
 export const EMAIL_CODE_LENGTH = 6;
 export const EMAIL_CODE_TTL_MINUTES = 10;
-export const EMAIL_CODE_MAX_ATTEMPTS = 5;
+export const EMAIL_CODE_MAX_ATTEMPTS = 3;
+/** Codes issued per account in any 24 hours (database-enforced). */
+export const EMAIL_CODE_DAILY_MAX = 5;
 
 const PURPOSE = 'email-verification-code';
 
