@@ -50,7 +50,13 @@ export type BillSource = {
  * A card deposit that was taken: CAPTURED, or KEPT (taken, and kept when the
  * booking was cancelled). Held, voided or failed attempts paid nothing.
  */
-const CAPTURED_DEPOSIT_STATUSES = ['CAPTURED', 'KEPT'];
+/** Deposit states that mean Square has taken the money: captured, or kept when the booking was cancelled. */
+export const DEPOSIT_TAKEN_STATUSES = ['CAPTURED', 'KEPT'] as const;
+const CAPTURED_DEPOSIT_STATUSES: readonly string[] = DEPOSIT_TAKEN_STATUSES;
+
+export function isDepositTaken(status: string): boolean {
+  return CAPTURED_DEPOSIT_STATUSES.includes(status);
+}
 
 function depositCapturedPence(attempt: BillSource['paymentAttempt']): number {
   if (!attempt || !CAPTURED_DEPOSIT_STATUSES.includes(attempt.status)) return 0;
@@ -61,7 +67,8 @@ function depositRefundedPence(attempt: BillSource['paymentAttempt']): number {
   if (!attempt || depositCapturedPence(attempt) === 0) return 0;
   return (attempt.refunds ?? [])
     .filter((refund) => isRefundCountedAsReturned(refund.status))
-    .reduce((sum, refund) => sum + refund.amountPence, 0);
+    // A corrupt amount never moves a bill.
+    .reduce((sum, refund) => sum + (Number.isSafeInteger(refund.amountPence) && refund.amountPence > 0 ? refund.amountPence : 0), 0);
 }
 
 /** computeBill's input for one appointment row (see billSelect). */
