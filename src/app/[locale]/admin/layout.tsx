@@ -1,4 +1,5 @@
 import { verifySession } from '@/app/lib/session';
+import prisma from '@/app/lib/prisma';
 import { redirect } from 'next/navigation';
 import { AdminSidebar } from '@/components/admin/AdminSidebar';
 import { ClientMessages } from '@/i18n/ClientMessages';
@@ -15,12 +16,18 @@ export default async function AdminLayout({
     redirect(await localizedPath('/'));
   }
 
+  // "Logged in as" shows the admin's name (else email), not the account id
+  // (client, 2026-12-10). One indexed read per admin page; admin pages are
+  // signed-in only, never crawled.
+  const account = await prisma.user.findUnique({ where: { id: session.userId }, select: { name: true, email: true } });
+  const displayName = account?.name?.trim() || account?.email || session.userId;
+
   return (
     // Admin pages are signed-in only (never public, never cached for
     // visitors), so every admin namespace ships once with the shell.
     <ClientMessages namespaces={['admin', 'adminSchedule', 'adminCatalog', 'adminContent', 'adminOps', 'adminStaff', 'pricing', 'errors', 'tiers', 'billing', 'customerRecords', 'depositRefund']}>
       <div className="min-h-screen bg-zinc-50 lg:flex">
-        <AdminSidebar userId={session.userId} />
+        <AdminSidebar displayName={displayName} />
         <main className="min-w-0 flex-1 max-sm:[&_input:not([type=checkbox]):not([type=radio]):not([type=hidden])]:text-base max-sm:[&_select]:text-base max-sm:[&_textarea]:text-base">{children}</main>
       </div>
     </ClientMessages>
