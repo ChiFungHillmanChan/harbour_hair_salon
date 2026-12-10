@@ -142,6 +142,8 @@ function fixture(options: {
       availability: { findFirst: async () => ({ startTime: '09:00', endTime: '18:00' }) },
       googleDiaryEntry: { findMany: async () => [] },
       externalBusyBlock: { findMany: async () => [] },
+      // A service change retires the old service's bill line (admin-appointment-items.ts).
+      appointmentItem: { updateMany: async () => ({ count: 0 }) },
     };
   }
 

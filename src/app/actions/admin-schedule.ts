@@ -290,6 +290,9 @@ export async function editAppointmentByAdmin(input: EditAppointmentInput): Promi
         },
       });
       if (changed.count !== 1) throw new BookingError('STALE');
+      // A staff-edited bill line for the old service goes with it: the bill
+      // prices the new service from priceAtBooking again (appointment-bill.ts).
+      if (newQuote) await tx.appointmentItem.updateMany({ where: { appointmentId, kind: 'BOOKED', removedAt: null }, data: { removedAt: new Date() } });
 
       // Only a changed arrival time, stylist or service is news to the customer.
       // A pure resize or a note edit leaves their plans untouched, so it stays

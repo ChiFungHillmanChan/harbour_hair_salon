@@ -41,6 +41,8 @@ const Recheck = () => null;
 const SettleOutside = () => null;
 /** The consultation credit offer (ConsultationCreditOption.tsx has its own test). */
 const CreditOption = () => null;
+/** The bill lines (AppointmentItemsEditor.tsx has its own test). */
+const ItemsEditor = () => null;
 
 /** Renders the dialog with an in-memory draft store, so a re-render sees every update. */
 function dialog(
@@ -70,6 +72,7 @@ function dialog(
     './RescheduleRequestActions': { RescheduleRequestActions: () => null },
     './DepositRecheckButton': { DepositRecheckButton: Recheck },
     './DepositSettleRefundButton': { DepositSettleRefundButton: SettleOutside },
+    './AppointmentItemsEditor': { AppointmentItemsEditor: ItemsEditor },
     './ConsultationCreditOption': {
       ConsultationCreditOption: CreditOption,
       useConsultationCreditPreview: (lookup: unknown) => { lookups.push(lookup); return creditPreview(lookup); },
@@ -175,6 +178,24 @@ test('editing a booking on a retired option keeps it visible, shows its recorded
   assert.match(text(nodes), /New price if you save£35\.00NHS price applied · VAT excluded/);
   await (submitButton(nodes).props.onClick as () => Promise<void>)();
   assert.deepEqual(calls[1].expectedQuote, { serviceId: 'blow-dry-nhs', priceVersion: 1, amountPence: 3500 });
+});
+
+test('an open booking shows its bill lines editor; a new or cancelled one does not', () => {
+  const target: DialogTarget = {
+    mode: 'edit', appointmentId: 'appt-1', dateStr: '2099-09-15', time: '10:00', stylistId: 's1', serviceId: 'blow-dry',
+    durationMin: 45, notes: '', customerName: 'Mei', status: 'CONFIRMED', updatedAt: '2099-09-01T00:00:00.000Z', price: { known: true, amountPence: 4000, priceType: null, vatDisplay: null, priceNature: null },
+    date: '2099-09-15T09:00:00.000Z', rescheduleRequestedDate: null, rescheduleRequestedAt: null,
+  };
+  const { render, events } = dialog(target, {});
+  const editor = render().find((node) => node.type === ItemsEditor);
+  assert.ok(editor);
+  assert.equal(editor.props.appointmentId, 'appt-1');
+  assert.equal(editor.props.updatedAt, '2099-09-01T00:00:00.000Z', 'the same guard the dialog saves with');
+  assert.equal(editor.props.services, SERVICES);
+  (editor.props.onSaved as () => void)();
+  assert.equal(events.saved, 1, 'a saved line closes the dialog and refreshes the board');
+  assert.equal(dialog({ ...target, status: 'CANCELLED' }, {}).render().find((node) => node.type === ItemsEditor), undefined);
+  assert.equal(dialog({ mode: 'create', dateStr: '2099-09-15', time: '10:00' }, {}).render().find((node) => node.type === ItemsEditor), undefined);
 });
 
 test('the dialog offers no Approve once the booking\'s original time has passed', () => {

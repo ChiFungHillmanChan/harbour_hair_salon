@@ -380,7 +380,7 @@ const DayView = ({ dateStr, dayAppts, busyBlocks, diary, stylists, onRefresh, on
                 const tone = stylistDisplaySwatch(appt.stylist);
                 // The price recorded on the booking, or "Price not recorded" —
                 // never today's service price.
-                const price = describeBoardPrice(appt.price, tp);
+                const price = describeBoardPrice(appt.billPrice ?? appt.price, tp);
                 return (
                   <div key={`website-${appt.id}`} className="relative p-3 pl-4">
                       <span aria-hidden="true" className={`absolute inset-y-0 left-0 w-1 ${tone.stripe}`} />

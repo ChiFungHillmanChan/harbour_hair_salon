@@ -108,7 +108,7 @@ test('the board carries each booking\'s recorded price and only bookable options
     durationMinutes: 120, durationSource: 'SERVICE', discountsApplied: false, priceSource: null };
   const base = { date: new Date('2026-10-23T10:00:00Z'), status: 'CONFIRMED', stylistId: 's1', serviceId: 'svc', updatedAt: new Date('2026-10-01T00:00:00Z'),
     durationAtBooking: 60, notes: null, user: { id: 'u1', name: 'Mei', email: 'mei@example.test' }, stylist: { name: 'Ivan', calendarColor: null },
-    service: { name: 'Colour', duration: 60, calendarColor: null } };
+    service: { name: 'Colour', duration: 60, calendarColor: null }, items: [] as Record<string, unknown>[] };
   const db = {
     appointment: {
       count: async () => 0,
@@ -116,6 +116,13 @@ test('the board carries each booking\'s recorded price and only bookable options
       findMany: async ({ where }: { where: { status?: string } }) => where.status === 'PENDING' ? [] : [
         { ...base, id: 'legacy', priceAtBooking: null, quoteJson: null },
         { ...base, id: 'quoted', priceAtBooking: '142.00', quoteJson: JSON.stringify(quote) },
+        // Staff added a £45 line to the bill (admin-appointment-items.ts).
+        { ...base, id: 'billed', priceAtBooking: '142.00', quoteJson: JSON.stringify(quote), items: [
+          { id: 'i1', kind: 'CUSTOM', label: 'Add colour', labelZh: null, pricePence: 4500, durationMin: 30, removedAt: null },
+        ] },
+        { ...base, id: 'unpriced', priceAtBooking: null, quoteJson: null, items: [
+          { id: 'i2', kind: 'CUSTOM', label: 'Add colour', labelZh: null, pricePence: 4500, durationMin: 30, removedAt: null },
+        ] },
       ],
     },
     stylist: { findMany: async () => [] },
@@ -139,6 +146,10 @@ test('the board carries each booking\'s recorded price and only bookable options
   assert.deepEqual(byId.get('legacy')?.price, { known: false }, 'no recorded price stays unknown — never the current service price or £0');
   assert.deepEqual(byId.get('quoted')?.price, { known: true, amountPence: 14200, priceType: 'NHS', vatDisplay: 'EXCLUDED', priceNature: 'SUBJECT_TO_CONSULTATION' });
   assert.ok(!('price' in (byId.get('legacy')?.service ?? {})), 'today\'s service price never reaches the board');
+  assert.equal(byId.get('quoted')?.billPrice, null, 'no bill lines: the recorded price stands');
+  assert.deepEqual(byId.get('billed')?.billPrice, { known: true, amountPence: 18700, priceType: 'NHS', vatDisplay: 'EXCLUDED', priceNature: 'SUBJECT_TO_CONSULTATION' }, 'booked £142 + added £45');
+  assert.deepEqual(byId.get('billed')?.price, { known: true, amountPence: 14200, priceType: 'NHS', vatDisplay: 'EXCLUDED', priceNature: 'SUBJECT_TO_CONSULTATION' }, 'the recorded price is untouched');
+  assert.deepEqual(byId.get('unpriced')?.billPrice, { known: false }, 'an unknown booked price keeps the bill unknown');
   assert.deepEqual(result.services.map((service) => [service.id, service.amountPence, service.isBookable]), [['open', 4000, true], ['retired', 3500, false]]);
 });
 
@@ -147,7 +158,7 @@ test('the board carries each booking\'s recorded price and only bookable options
 test('the board names a refund staff may mark settled outside the website, with its amount', async () => {
   const base = { date: new Date('2026-10-23T10:00:00Z'), status: 'CANCELLED', stylistId: 's1', serviceId: 'svc', updatedAt: new Date('2026-10-01T00:00:00Z'),
     durationAtBooking: 60, notes: null, priceAtBooking: null, quoteJson: null, user: { id: 'u1', name: 'Mei', email: 'mei@example.test' },
-    stylist: { name: 'Ivan', calendarColor: null }, service: { name: 'Colour', duration: 60, calendarColor: null } };
+    stylist: { name: 'Ivan', calendarColor: null }, service: { name: 'Colour', duration: 60, calendarColor: null }, items: [] };
   let select: { paymentAttempt?: unknown } = {};
   const db = {
     appointment: {
