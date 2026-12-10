@@ -111,7 +111,7 @@ test('bookings and pending requests carry their card deposit as a state and an a
   ] as Row[]);
   const byId = (rows: unknown) => Object.fromEntries((rows as { id: string; deposit: unknown }[]).map((row) => [row.id, row.deposit]));
   assert.deepEqual(byId(result.props.appointments), {
-    held: { state: 'HELD', amountPence: 2000 }, paid: { state: 'PAID', amountPence: 2000 }, plain: null,
+    held: { state: 'HELD', amountPence: 2000 }, paid: { state: 'PAID', amountPence: 2000, refundablePence: 2000 }, plain: null,
   });
   assert.deepEqual(byId(result.props.pendingAppointments), { held: { state: 'HELD', amountPence: 2000 } });
   const serialized = JSON.stringify([result.props.appointments, result.props.pendingAppointments]);

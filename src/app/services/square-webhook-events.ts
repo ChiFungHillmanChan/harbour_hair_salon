@@ -1,10 +1,11 @@
 import 'server-only';
-import { Prisma } from '@prisma/client';
+import { Prisma, type PrismaClient } from '@prisma/client';
 import { z } from 'zod';
+import { appendAuditEvent } from '@/app/lib/audit';
 import type { SquareConfig } from '@/app/lib/square-config';
 import { OPERATIONS_MESSAGES } from './operations-messages';
 import { isCaptureStale } from './payment-attempts';
-import { isRefundProgress, REFUND_STATUSES_MATCHABLE } from './payment-refunds';
+import { isRefundProgress, REFUND_STATUSES_COUNTED, REFUND_STATUSES_MATCHABLE, refundIdempotencyKey } from './payment-refunds';
 
 // Square's notifications about this site's card deposits
 // (docs/superpowers/specs/2026-10-13-square-deposits-design.md, "Webhook";
@@ -27,7 +28,11 @@ import { isRefundProgress, REFUND_STATUSES_MATCHABLE } from './payment-refunds';
 // reconcileSquareEvent): money is never moved on a notification's word alone.
 // If that follow-up does not finish, the daily reconciliation picks the event up.
 // Refunds move REQUESTED / SUBMITTING / UNKNOWN / UNRESOLVED → PENDING →
-// COMPLETED | FAILED | REJECTED, never back (SETTLED_EXTERNALLY is final). Every write is conditional on the row as it was read, so a
+// COMPLETED | FAILED | REJECTED, never back (SETTLED_EXTERNALLY is final). A
+// FULL refund of one of our deposits that no refund row asked for (made in
+// the Square Dashboard), with nothing else refunded, is recorded as a
+// SQUARE_DASHBOARD refund so the booking shows it refunded (plan §7b); a part
+// refund, or one beside other refunds, stays unmatched for staff. Every write is conditional on the row as it was read, so a
 // notification applied twice, or racing the action that caused it, changes
 // nothing the second time. Only rows of THIS deployment's Square environment
 // and location are touched: preview deployments run on a copy of the
@@ -130,7 +135,9 @@ export function isForeignSquareEvent(event: SquareWebhookEvent, config: Pick<Squ
   return event.locationId !== null && event.locationId !== config.locationId;
 }
 
-type WebhookDb = Pick<Prisma.TransactionClient, 'paymentAttempt' | 'paymentRefund' | 'squareWebhookEvent'>;
+type WebhookDb = Pick<Prisma.TransactionClient, 'paymentAttempt' | 'paymentRefund' | 'squareWebhookEvent'>
+  /** Recording a Square Dashboard refund writes the deposit, the refund row and an audit event together. */
+  & Partial<Pick<PrismaClient, '$transaction'>>;
 type Deployment = Pick<SquareConfig, 'environment' | 'locationId'>;
 
 /**
@@ -306,6 +313,16 @@ export function paymentNoticeChange(attempt: NoticeAttempt, payment: Pick<Square
   }
 }
 
+/**
+ * Apply what Square says about one refund (a notice, or Square's own answer
+ * read afresh by reconciliation for a notice still open): the same rules as
+ * the webhook. Whether it matched one of this site's refunds (MATCHED), is
+ * none of its deposits' (NOT_OURS), or needs a person (UNMATCHED).
+ */
+export function applySquareRefund(db: WebhookDb, config: Deployment, refund: SquareRefundNotice): Promise<SquareWebhookOutcome> {
+  return applyRefundNotice(db, config, refund);
+}
+
 const noticeRefundSelect = {
   id: true, status: true, amountPence: true, squareRefundId: true,
   attempt: { select: { squarePaymentId: true, environment: true, locationId: true } },
@@ -335,8 +352,10 @@ async function applyRefundNotice(db: WebhookDb, config: Deployment, refund: Squa
     // Its payment is none of this site's deposits (refunded on the salon's
     // card reader, say): nothing here to settle, nothing for staff to look at.
     if (!attempt) return 'NOT_OURS';
-    // One of this site's deposits, but no single refund of ours it can be
-    // (made in the Square Dashboard, or ambiguous): listed for staff.
+    // One of this site's deposits, but no refund of ours asked for it: a full
+    // refund made in the Square Dashboard is recorded (plan §7b); a part one
+    // or anything ambiguous is listed for staff.
+    if (attempt.refunds.length === 0) return recordDashboardRefund(db, config, refund);
     if (attempt.refunds.length !== 1) return 'UNMATCHED';
     const { refunds, ...owner } = attempt;
     row = { ...refunds[0], attempt: owner };
@@ -359,3 +378,74 @@ async function applyRefundNotice(db: WebhookDb, config: Deployment, refund: Squa
   }
   return 'MATCHED';
 }
+
+/** Square's refund states that mean money is going (or has gone) back: the ones worth recording. */
+const DASHBOARD_REFUND_STATUSES = ['PENDING', 'COMPLETED'];
+
+/**
+ * A refund of one of this site's deposits that no refund row asked for —
+ * someone refunded it in the Square Dashboard (before plan §7b, the only way to
+ * refund without cancelling). Recorded as a SQUARE_DASHBOARD refund with
+ * Square's own id and state only when nothing about it is in doubt: the WHOLE
+ * deposit, taken (CAPTURED) or kept (KEPT, which becomes CAPTURED: no longer
+ * kept), in this deployment's environment and location, in pounds, and no
+ * other refund of it returned money or still may. The deposit row is written
+ * conditionally on how it was read, in the same transaction as the refund row
+ * and its audit event, so a staff refund racing it wins and this one stays
+ * unmatched. A second delivery finds the row by Square's id; two at once
+ * collide on that unique id, and the loser applies its notice to the winner's
+ * row. Anything else — a part refund, other refunds, a failed one — stays
+ * UNMATCHED: Admin → Operations lists it and staff decide. The customer is
+ * not emailed: whoever refunded in the Dashboard told them.
+ */
+async function recordDashboardRefund(db: WebhookDb, config: Deployment, refund: SquareRefundNotice): Promise<SquareWebhookOutcome> {
+  if (!db.$transaction || !DASHBOARD_REFUND_STATUSES.includes(refund.status) || refund.amount_money.currency !== 'GBP') return 'UNMATCHED';
+  const attempt = await db.paymentAttempt.findUnique({
+    where: { squarePaymentId: refund.payment_id },
+    select: {
+      id: true, status: true, amountPence: true, environment: true, locationId: true, appointmentId: true, updatedAt: true,
+      refunds: { where: { status: { in: [...REFUND_STATUSES_COUNTED] } }, select: { id: true } },
+    },
+  });
+  if (
+    !attempt || !inThisDeployment(attempt, config) || refund.location_id !== attempt.locationId
+    || (attempt.status !== 'CAPTURED' && attempt.status !== 'KEPT')
+    || refund.amount_money.amount !== attempt.amountPence || attempt.refunds.length > 0
+  ) return 'UNMATCHED';
+  try {
+    const recorded = await db.$transaction(async (tx) => {
+      const moved = await tx.paymentAttempt.updateMany({
+        where: { id: attempt.id, status: attempt.status, updatedAt: attempt.updatedAt },
+        data: { status: 'CAPTURED' },
+      });
+      if (moved.count !== 1) return false;
+      // A refund made elsewhere since this was read: not ours to call the whole deposit.
+      const others = await tx.paymentRefund.count({ where: { attemptId: attempt.id, status: { in: [...REFUND_STATUSES_COUNTED] } } });
+      if (others > 0) throw new DashboardRefundInDoubt();
+      const created = await tx.paymentRefund.create({
+        data: {
+          attemptId: attempt.id, idempotencyKey: refundIdempotencyKey(), squareRefundId: refund.id, amountPence: refund.amount_money.amount,
+          status: refund.status, reason: 'SQUARE_DASHBOARD', requestedById: null,
+        },
+        select: { id: true },
+      });
+      await appendAuditEvent({
+        actorUserId: null, action: 'PAYMENT.DASHBOARD_REFUND_RECORDED', targetType: 'PaymentRefund', targetId: created.id,
+        metadata: { appointment: attempt.appointmentId, attempt: attempt.id, from: attempt.status, amountPence: refund.amount_money.amount, status: refund.status },
+      }, tx);
+      return true;
+    });
+    return recorded ? 'MATCHED' : 'UNMATCHED';
+  } catch (error) {
+    if (error instanceof DashboardRefundInDoubt) return 'UNMATCHED';
+    // Another delivery recorded this very refund a moment ago: apply this notice to that row.
+    if (isUniqueViolation(error)) {
+      const row = await db.paymentRefund.findUnique({ where: { squareRefundId: refund.id }, select: { id: true } });
+      return row ? applyRefundNotice(db, config, refund) : 'UNMATCHED';
+    }
+    throw error;
+  }
+}
+
+/** Thrown inside the recording transaction to roll it back. */
+class DashboardRefundInDoubt extends Error {}

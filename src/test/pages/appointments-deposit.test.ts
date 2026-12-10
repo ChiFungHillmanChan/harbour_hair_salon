@@ -62,7 +62,8 @@ test('each booking’s deposit reaches My Bookings as a state and an amount only
   assert.deepEqual(Object.fromEntries(shown.map((card) => [card.id, card.deposit])), {
     held: { state: 'HELD', amountPence: 2000 },
     paid: { state: 'PAID', amountPence: 2000 },
-    refunding: { state: 'REFUND_PENDING', amountPence: 2000 },
+    // Square accepted it (PENDING): refunded, its working-day sentence still showing (plan §7b).
+    refunding: { state: 'REFUNDED', amountPence: 2000, inTransit: true },
     refunded: { state: 'REFUNDED', amountPence: 2000 },
     kept: { state: 'KEPT', amountPence: 2000 },
     released: { state: 'RELEASED', amountPence: 2000 },
@@ -145,7 +146,7 @@ test('the card says what happened to the deposit, and cancelling says what will 
   assert.deepEqual(held.confirmations, ['Withdraw this request? The £20.00 hold on your card will be released.']);
 
   const refunding = renderCard({ status: 'CANCELLED', deposit: { state: 'REFUND_PENDING', amountPence: 2000 } });
-  assert.match(refunding.all, /Most banks show refunds within 5–10 working days; some take up to 14\./);
+  assert.match(refunding.all, /You should usually see it within 2–3 working days; depending on your bank it can take up to 7–10 working days\./);
 
   const none = renderCard({});
   assert.doesNotMatch(none.all, /Deposit/);

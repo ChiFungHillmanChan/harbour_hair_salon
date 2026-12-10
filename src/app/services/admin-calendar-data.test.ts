@@ -175,7 +175,8 @@ test('the board names a refund staff may mark settled outside the website, with 
   const result = await getAdminCalendarData({ date: '2026-10-23', view: 'day' });
   const byId = new Map(result.appointments.map((row) => [row.id, row]));
   assert.deepEqual(byId.get('stuck')?.deposit, { state: 'REFUND_PENDING', amountPence: 2000, refundToSettle: { id: 'refund-1', amountPence: 2000 } });
-  assert.deepEqual(byId.get('moving')?.deposit, { state: 'REFUND_PENDING', amountPence: 2000 }, 'Square is still handling it');
+  // Square accepted it (plan §7b): refunded, with the working-day sentence while it is PENDING.
+  assert.deepEqual(byId.get('moving')?.deposit, { state: 'REFUNDED', amountPence: 2000, inTransit: true }, 'Square accepted it');
   assert.doesNotMatch(JSON.stringify(select.paymentAttempt), /squarePaymentId|squareRefundId|idempotencyKey/, 'never Square ids or keys');
 });
 

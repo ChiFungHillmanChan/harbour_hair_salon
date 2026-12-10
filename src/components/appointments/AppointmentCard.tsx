@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { cancelAppointment, withdrawRescheduleRequest } from '@/app/actions/booking';
 import type { RescheduleRequestView } from '@/app/lib/reschedule-request';
 import type { DepositView } from '@/app/lib/deposit-display';
+import { DepositRefundedNote } from './DepositRefundedNote';
 import type { PriceNature, PriceType, VatDisplay } from '@/app/services/pricing/policy';
 import { requiresEligibilityProof } from '@/app/services/pricing/eligibility';
 import { useFormatPrice } from '@/components/pricing/PriceParts';
@@ -79,6 +80,7 @@ interface AppointmentCardProps {
 export function AppointmentCard({ appointment, isUpcoming, bookingEnabled }: AppointmentCardProps) {
   const t = useT('appointments');
   const tp = useT('pricing');
+  const tr = useT('depositRefund');
   const locale = useLocale();
   const formatPrice = useFormatPrice();
   const router = useRouter();
@@ -244,6 +246,7 @@ export function AppointmentCard({ appointment, isUpcoming, bookingEnabled }: App
             {deposit && (
               <p className="text-sm text-zinc-700">{t.dynamic(`deposit.${deposit.state}`, { amount: formatPrice(deposit.amountPence) })}</p>
             )}
+            <DepositRefundedNote deposit={deposit} t={tr} />
             {/* A taken deposit on a confirmed booking: until when cancelling refunds it. */}
             {deposit?.state === 'PAID' && appointment.status === 'CONFIRMED' && isUpcoming && (
               <p className="text-xs text-zinc-500">

@@ -6,6 +6,7 @@ import { isPlaceholderEmail } from '@/app/lib/walk-in-customer';
 import { isBookingBetaTester } from '@/app/lib/booking-beta';
 import { isRequestLapseNoticeTimely } from '@/app/lib/appointment-timing';
 import { isReminderWanted } from '@/app/lib/booking-constants';
+import { isRefundCountedAsReturned } from './appointment-bill';
 import { prepareAppointmentEmail, sendPreparedEmail, type AppointmentEmailKind, type AppointmentEmailOptions, type PreparedEmail } from './email-service';
 import { isRetiredCustomerEmailKind, isSalonEmailKind, RESCHEDULE_REQUEST_EMAIL_KINDS, type DepositOutcome, type EmailDeposit, type EmailPrice } from './email-content';
 import { recordedPrice } from './pricing/recorded-price';
@@ -63,13 +64,14 @@ type NotificationPayload = {
   appointment?: SnapshotV1 | SnapshotV2 | SnapshotV3;
   /**
    * `wasConfirmed`: CANCELLATION only; `depositOutcome`: CANCELLATION and
-   * REQUEST_LAPSED; `holdExpired`: REQUEST_LAPSED only; `depositLocked`: RESCHEDULE and CANCELLATION — see
+   * REQUEST_LAPSED; `holdExpired`: REQUEST_LAPSED only; `depositLocked`: RESCHEDULE and CANCELLATION;
+   * `refundedPence` / `refundId`: DEPOSIT_REFUNDED only — see
    * AppointmentEmailOptions. Each is absent on mail queued before it existed,
    * which renders as it always did.
    */
   options?: {
     salonPhone?: string; oldDate?: string; requestedDate?: string; requestedAt?: string; wasConfirmed?: boolean;
-    depositOutcome?: DepositOutcome; holdExpired?: boolean; depositLocked?: boolean;
+    depositOutcome?: DepositOutcome; holdExpired?: boolean; depositLocked?: boolean; refundedPence?: number; refundId?: string;
   };
 };
 
@@ -155,8 +157,10 @@ export async function enqueueAppointmentNotification(
   if (forRequest && (!options.requestedAt || !options.requestedDate)) {
     throw new Error(`${kind} requires requestedDate and requestedAt`);
   }
+  if (kind === 'DEPOSIT_REFUNDED' && (!options.refundId || !options.refundedPence)) throw new Error('DEPOSIT_REFUNDED requires refundId and refundedPence');
   // A replaced request is a different event: key request mail by the request.
-  const eventKey = `appointment/${appointment.id}/${appointment.notificationVersion}/${kind}${forRequest ? `/${options.requestedAt!.toISOString()}` : ''}`;
+  // A deposit refund is keyed by its refund row: one email per refund.
+  const eventKey = `appointment/${appointment.id}/${appointment.notificationVersion}/${kind}${forRequest ? `/${options.requestedAt!.toISOString()}` : ''}${kind === 'DEPOSIT_REFUNDED' ? `/${options.refundId}` : ''}`;
   // Fast path avoids regenerating a date-relative subject for an existing event.
   const existing = await db.notificationDelivery.findUnique({ where: { eventKey }, select: { id: true } });
   if (existing) return existing;
@@ -183,6 +187,7 @@ export async function enqueueAppointmentNotification(
       salonPhone: options.salonPhone, oldDate: options.oldDate?.toISOString(), requestedDate: options.requestedDate?.toISOString(),
       requestedAt: options.requestedAt?.toISOString(), wasConfirmed: options.wasConfirmed,
       depositOutcome: options.depositOutcome, holdExpired: options.holdExpired, depositLocked: options.depositLocked,
+      refundedPence: options.refundedPence, refundId: options.refundId,
     },
   };
   return db.notificationDelivery.upsert({
@@ -193,10 +198,20 @@ export async function enqueueAppointmentNotification(
   });
 }
 
-async function isCurrent(db: QueueDb, appointmentId: string | null, kind: string, payload: NotificationPayload, now: Date) {
+async function isCurrent(db: QueueDb & Partial<Pick<Prisma.TransactionClient, 'paymentRefund'>>, appointmentId: string | null, kind: string, payload: NotificationPayload, now: Date) {
   if (!appointmentId) return false;
   const current = await db.appointment.findUnique({ where: { id: appointmentId }, select: { date: true, status: true, notificationVersion: true, rescheduleRequestedAt: true, lateCancelledAt: true, review: { select: { id: true } } } });
-  if (!current || current.notificationVersion !== payload.version || current.date.toISOString() !== payload.date) return false;
+  if (!current) return false;
+  // Money went back whatever happened to the booking since (a move, a
+  // cancellation): true while that refund still counts as returned (plan §7b),
+  // never once Square failed it.
+  if (kind === 'DEPOSIT_REFUNDED') {
+    const refundId = payload.options?.refundId;
+    if (!refundId || !db.paymentRefund) return false;
+    const refund = await db.paymentRefund.findUnique({ where: { id: refundId }, select: { status: true, attempt: { select: { appointmentId: true } } } });
+    return refund !== null && refund.attempt.appointmentId === appointmentId && isRefundCountedAsReturned(refund.status);
+  }
+  if (current.notificationVersion !== payload.version || current.date.toISOString() !== payload.date) return false;
   const thisRequestOpen = Boolean(payload.options?.requestedAt) && current.rescheduleRequestedAt?.toISOString() === payload.options?.requestedAt;
   switch (kind) {
     case 'CANCELLATION': return current.status === 'CANCELLED';

@@ -164,6 +164,10 @@ deposit is kept towards the bill) or **decline** it (refunded) — Operations, t
   (`REQUESTED`, `UNKNOWN`, `UNRESOLVED`, or `SUBMITTING` whose sender went quiet) becomes
   `SETTLED_EXTERNALLY`: counted against the deposit, shown as refunded, never sent to Square again.
   The confirm question names the amount; it cannot be undone from the website.
+- **(2026-12-10, plan §7b)** The "Refund the £X deposit" box appears only after **Cancel booking**
+  is pressed, as that step's own question (it used to sit beside Save, which ignored it). To refund
+  a deposit **without cancelling** — taken by mistake, a goodwill refund — use **Refund deposit**
+  (see §6).
 - Completed appointments keep the deposit (it counts towards the bill). A reschedule keeps the
   deposit attached to the booking. A customer reschedule requested less than 48 hours before the
   booking's start (when cancelling would already keep the deposit) locks it on approval
@@ -191,9 +195,11 @@ deposit is kept towards the bill) or **decline** it (refunded) — Operations, t
   closed or never booked. A capture an approval is still making is left to that approval.
   `refund.*` updates the matching refund (by Square id, or the one unanswered — or `UNRESOLVED` —
   refund of that payment and amount), forward only; a refund staff settled outside the website is
-  never overwritten (Square refunding it too stays listed, for them to see). Unmatched events — a
-  refund of one of the site's deposits that no refund row matches, made in the Square Dashboard
-  say — are recorded (open) and answered `200`.
+  never overwritten (Square refunding it too stays listed, for them to see). **(2026-12-10)** A
+  refund made in the Square Dashboard that is the FULL deposit, of a deposit with no other refund,
+  is recorded on the booking (reason "Refunded in the Square Dashboard") and shown as refunded; the
+  customer is not emailed. Other unmatched events — a part refund made in the Dashboard, one beside
+  other refunds — are recorded (open) and answered `200`, for staff to check.
 - When a notice says Square **holds** money no booking wants (an authorization that landed after
   the site gave up on it, a hold whose release failed) or has **taken** money the site believed
   held or released, the event stays open and — after Square has been answered — the site reads the
@@ -586,6 +592,19 @@ was never taken (collect the full price in the salon — the confirm question sa
 taken deposit towards the bill; **Re-check payment** asks Square again; **Mark refund as settled
 outside the website** (shown next to it only for a refund Square has not confirmed) records that you
 refunded the customer yourself, so the website never sends that refund (review 2).
+
+**Refund deposit, booking kept (2026-12-10).** On a confirmed or completed booking whose deposit was
+taken (or kept), the booking dialog shows **Refund deposit** beside the deposit. It opens a panel:
+the amount (prefilled to everything still refundable; type less for a part refund), a reason (for
+staff, required) and "Email the customer" (ticked). Pressing **Refund £X** sends it to Square; the
+booking is not cancelled or changed. Once Square accepts, the deposit reads **Refunded £X** at once,
+with "Customers usually see the refund within 2–3 working days; depending on their bank it can take
+up to 7–10 working days", and the customer gets a "deposit refunded" email if ticked. If Square
+refuses, nothing was refunded and the panel says so; if Square does not answer, the refund is retried
+with the same key (never paid twice) and the customer is not emailed — use **Re-check payment**.
+A deposit refunded in full in the Square Dashboard is picked up from Square's notice and shown as
+refunded too; a part refund made there is listed under "Square notifications that matched nothing".
+Prefer the website's button: it records who refunded, why, and emails the customer.
 Admin → Operations lists payments needing attention, and so does the daily "needs attention" email.
 Customers see their deposit's state in My Bookings and in their emails.
 

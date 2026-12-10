@@ -153,8 +153,8 @@ const adminSchedule: Localized<Messages['adminSchedule']> = {
       refundStatus: {
         REQUESTED: 'Square 尚未接受（系統會自動再次要求）',
         SUBMITTING: '正在提交至 Square（請幾分鐘後再檢查）',
-        PENDING: 'Square 已接受，正退回給顧客',
-        COMPLETED: '已完成',
+        PENDING: '已退還（客人約 2–3 個工作天內收到）',
+        COMPLETED: '已退還',
         FAILED: '失敗——請以其他方式退款給顧客',
         REJECTED: '被拒絕——請以其他方式退款給顧客',
         UNKNOWN: 'Square 尚未確認（系統會以同一冪等鍵再次查詢）',
