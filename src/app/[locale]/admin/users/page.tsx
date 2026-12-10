@@ -1,6 +1,7 @@
 import { AdminResponsiveTable } from '@/components/admin/AdminResponsiveTable';
 import { requireAdmin } from '@/app/lib/session';
 import prisma, { getDatabaseProvider } from '@/app/lib/prisma';
+import { AdminStatsBoxes } from '@/components/admin/AdminStatsBoxes';
 import { AdminUserForm } from '@/components/admin/AdminUserForm';
 import { CustomerErasureSection } from '@/components/admin/CustomerErasureSection';
 import { deleteAdminUser, promoteGoogleUserToAdmin } from '@/app/actions/admin';
@@ -49,6 +50,8 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: P
         <h1 className="text-2xl sm:text-3xl font-serif font-bold text-zinc-900">{t('users.title')}</h1>
         <p className="text-sm text-zinc-600 mt-1 sm:text-base sm:mt-2">{t('users.intro')}</p>
       </div>
+
+      <AdminStatsBoxes />
 
       <AdminUserForm />
 

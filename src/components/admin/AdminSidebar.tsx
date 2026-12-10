@@ -13,6 +13,7 @@ import type { MessageKey } from '@/i18n/translator';
 
 const NAV_LINKS: { href: string; label: MessageKey<Messages['admin']> }[] = [
   { href: '/admin', label: 'nav.schedule' },
+  { href: '/admin/today', label: 'nav.today' },
   { href: '/admin/opening-hours', label: 'nav.openingHours' },
   { href: '/admin/services', label: 'nav.services' },
   { href: '/admin/categories', label: 'nav.categories' },
