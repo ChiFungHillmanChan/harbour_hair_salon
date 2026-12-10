@@ -132,6 +132,10 @@ test('getAdminStats: customers without walk-ins or erased accounts; money taken,
   assert.deepEqual(where('appointmentPayment', 'aggregate')[0], { voidedAt: null });
   assert.deepEqual(where('paymentAttempt', 'findMany')[0], { status: { in: ['CAPTURED', 'KEPT'] }, capturedAt: { gte: new Date('2026-12-01T00:00:00Z') } });
   assert.deepEqual(where('appointmentPayment', 'findMany')[0], { voidedAt: null, createdAt: { gte: new Date('2026-12-01T00:00:00Z') } });
+  // A salon payment whose booking was erased (appointmentId null) still counts: no appointment filter.
+  for (const args of calls.filter((call) => call.model === 'appointmentPayment')) {
+    assert.doesNotMatch(JSON.stringify(args.args.where), /appointment/);
+  }
 });
 
 test('getAdminStats refuses a non-admin before any read', async () => {

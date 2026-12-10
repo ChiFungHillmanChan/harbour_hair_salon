@@ -16,7 +16,8 @@ import { DEPOSIT_TAKEN_STATUSES } from './today-bill-input';
 //   the day they were captured
 //   − refunds that count as money back (REFUND_STATUSES_COUNTED_AS_RETURNED), on
 //     the day they were asked for
-//   + money taken in the salon that was not voided, on the day it was recorded.
+//   + money taken in the salon that was not voided, on the day it was recorded
+//     (with or without a booking: erasure unlinks it, the money stays counted).
 // A refund of an earlier month's deposit can therefore make a month negative:
 // that is what happened to the till, and the box says so rather than hide it.
 

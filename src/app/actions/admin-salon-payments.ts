@@ -118,8 +118,11 @@ export async function voidSalonPayment(input: { paymentId: string; reason: strin
         data: { voidedAt: new Date(), voidedById: session.userId, voidReason: reason },
       });
       if (voided.count !== 1) throw new SalonPaymentError('ALREADY_VOIDED');
+      // A payment outlives its booking (appointmentId SetNull on erasure):
+      // without one, the payment itself is the audit target.
       await appendAuditEvent({
-        actorUserId: session.userId, action: 'PAYMENT.SALON_VOIDED', targetType: 'Appointment', targetId: payment.appointmentId,
+        actorUserId: session.userId, action: 'PAYMENT.SALON_VOIDED',
+        targetType: payment.appointmentId ? 'Appointment' : 'AppointmentPayment', targetId: payment.appointmentId ?? paymentId,
         metadata: { paymentId, amountPence: payment.amountPence, method: payment.method },
       }, tx);
     });

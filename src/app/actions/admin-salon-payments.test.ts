@@ -21,7 +21,7 @@ function fixture(options: { role?: string; status?: string | null; payment?: Row
       voidedAt: null, voidedById: null, voidReason: null, ...(options.payment ?? {}),
     }]) as Row[],
   };
-  const audits: { action: string; actorUserId: string | null; targetId: string | null; metadata: Row }[] = [];
+  const audits: { action: string; actorUserId: string | null; targetId: string | null; metadata: Row; targetType?: string }[] = [];
   const counts = { reads: 0, writes: 0, revalidated: [] as string[] };
   let inTransaction = false;
   let snapshot: { payments: Row[] } | null = null;
@@ -59,8 +59,8 @@ function fixture(options: { role?: string; status?: string | null; payment?: Row
       },
     },
     auditEvent: {
-      create: async ({ data }: { data: { action: string; actorUserId: string | null; targetId: string | null; metadataJson: string } }) => {
-        audits.push({ action: data.action, actorUserId: data.actorUserId, targetId: data.targetId, metadata: JSON.parse(data.metadataJson) });
+      create: async ({ data }: { data: { action: string; actorUserId: string | null; targetType: string; targetId: string | null; metadataJson: string } }) => {
+        audits.push({ action: data.action, actorUserId: data.actorUserId, targetId: data.targetId, metadata: JSON.parse(data.metadataJson), ...(data.targetType === 'Appointment' ? {} : { targetType: data.targetType }) });
         return { id: 'audit-1' };
       },
     },
@@ -200,6 +200,14 @@ test('void rules: a reason is required, a payment is voided once, and must exist
 
   const missing = fixture({ payment: null });
   assert.deepEqual(await missing.actions.voidSalonPayment({ paymentId: 'pay-9', reason: 'typo' }), error('errors.PAYMENT_NOT_FOUND'));
+});
+
+test('a payment whose booking is gone (erased) can still be voided; the payment is the audit target', async () => {
+  const f = fixture({ status: null, payment: { appointmentId: null } });
+  assert.deepEqual(await f.actions.voidSalonPayment({ paymentId: 'pay-1', reason: 'entered twice' }), { success: true });
+  assert.deepEqual(f.state.payments[0].voidedAt, NOW);
+  assert.equal(f.state.payments[0].voidReason, 'entered twice');
+  assert.deepEqual(f.audits.map(({ action, targetType, targetId }) => [action, targetType, targetId]), [['PAYMENT.SALON_VOIDED', 'AppointmentPayment', 'pay-1']]);
 });
 
 test('an unexpected database failure is reported plainly and writes nothing', async () => {
