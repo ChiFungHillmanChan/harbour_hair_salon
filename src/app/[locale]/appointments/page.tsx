@@ -11,10 +11,13 @@ import { recordedPrice } from '@/app/services/pricing/recorded-price';
 import { loadPublishedTranslations, overlay } from '@/app/services/content/translations';
 import { appointmentCalendarEvent } from '@/app/services/appointment-calendar';
 import { depositView, depositViewSelect } from '@/app/lib/deposit-display';
+import { billSelect } from '@/app/services/appointment-bill-loader';
+import { customerBillView } from '@/app/lib/customer-bill-view';
 import { Pagination } from '@/components/admin/Pagination';
 import { ClientMessages } from '@/i18n/ClientMessages';
 import { getLocale, getT } from '@/i18n/server';
 import { alternatesFor, ogLocale } from '@/i18n/metadata';
+import { bookedTierDiscount } from '@/app/lib/booked-tier-discount';
 import type { Metadata } from 'next';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -64,6 +67,8 @@ export default async function AppointmentsPage({ searchParams }: { searchParams?
     priceAtBooking: true, quoteJson: true, durationAtBooking: true,
     // The consultation credit recorded on the booking; its source and the treatment's own price are untouched.
     consultationCreditPence: true,
+    // The customer tier discount frozen on the booking (owner decisions 2026-12-10).
+    tierAtBooking: true, tierDiscountPence: true,
     // Moved at a request made inside 48 hours: cancelling keeps the deposit.
     depositLockedAt: true,
     stylist: { select: { name: true } },
@@ -74,6 +79,8 @@ export default async function AppointmentsPage({ searchParams }: { searchParams?
     notificationVersion: true,
     // The card deposit's state (held, paid, refunded, …), never Square ids.
     paymentAttempt: { select: depositViewSelect },
+    // A bill the salon changed (plan §3): its lines, salon payments and the tier discount, added up by computeBill.
+    tierDiscountPercent: true, items: billSelect.items, payments: billSelect.payments,
   } as const;
   const [bookingEnabled, upcomingRows, pastRows] = await Promise.all([
     // Open to the public, or this account is a beta tester (lib/booking-maintenance.ts).
@@ -116,7 +123,9 @@ export default async function AppointmentsPage({ searchParams }: { searchParams?
         },
         price,
         consultationCreditPence: a.consultationCreditPence,
+        tierDiscount: bookedTierDiscount(a),
         deposit: depositView(a.paymentAttempt),
+        bill: customerBillView(a, { locale, bookedName: name }),
         depositLocked: a.depositLockedAt != null,
         hasReview: Boolean(a.review),
         request: rescheduleRequestView(a, now),
@@ -136,7 +145,7 @@ export default async function AppointmentsPage({ searchParams }: { searchParams?
       <div className="container mx-auto px-4 max-w-4xl">
         <h1 className="text-3xl sm:text-4xl font-serif mb-6 sm:mb-8 text-zinc-900">{t('title')}</h1>
 
-        <ClientMessages namespaces={['appointments', 'pricing']}>
+        <ClientMessages namespaces={['appointments', 'pricing', 'tiers', 'billing', 'depositRefund']}>
           <section className="mb-8 sm:mb-12">
             <h2 className="text-xl sm:text-2xl font-semibold text-zinc-800 mb-4">{t('upcoming.heading')}</h2>
             {upcoming.length === 0 ? (

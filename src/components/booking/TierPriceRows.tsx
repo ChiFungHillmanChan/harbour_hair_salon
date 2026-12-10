@@ -1,0 +1,57 @@
+import type { CustomerTier } from '@/app/lib/customer-tier';
+import type { Translate } from '@/i18n/translator';
+import type { Messages } from '@/i18n/messages/types-client';
+
+// The customer's tier on the booking page's price block (owner decisions
+// 2026-12-10). The figures are the server's (previewBookingQuote reads the
+// tier from the customer's row); nothing here works a discount out. No hooks
+// and no 'use client': the wizard passes its translator and price formatter.
+
+type TiersT = Translate<Messages['tiers']>;
+
+/** What previewBookingQuote said about the tier. */
+export type TierPreview = { tier: CustomerTier; tierDiscountPence: number; payablePence: number; amountPence: number };
+
+/**
+ * Rows under the total: "VIP 1 discount −£4.50" and "Your price £40.50"; for
+ * a close customer's consultation or patch test, "Free for close customers".
+ * A VIP on an NHS/student price is told the discount does not apply there.
+ */
+export function TierPriceRows({ t, formatPrice, preview, priceType }: {
+  t: TiersT;
+  formatPrice: (pence: number) => string;
+  preview: TierPreview;
+  priceType?: string | null;
+}) {
+  const { tier, tierDiscountPence, payablePence } = preview;
+  if (tier === 'NONE') return null;
+  const label = t(`label.${tier}`);
+  if (tierDiscountPence <= 0) {
+    return (tier === 'VIP1' || tier === 'VIP2') && priceType === 'NHS'
+      ? <p className="mt-2 text-xs text-zinc-500">{t('booking.notWithNhs', { tier: label })}</p>
+      : null;
+  }
+  return (
+    <>
+      <div className="mt-3 flex justify-between items-baseline gap-4">
+        <dt className="text-zinc-600">{t('discountLabel', { tier: label })}</dt>
+        <dd className="text-right text-zinc-700 tabular-nums">{t('discountValue', { amount: formatPrice(tierDiscountPence) })}</dd>
+      </div>
+      <div className="mt-1 flex justify-between items-baseline gap-4">
+        <dt className="text-zinc-900 font-medium">{t('booking.priceAfter')}</dt>
+        <dd className="text-right text-lg font-bold text-zinc-900 tabular-nums">
+          {payablePence === 0 ? t('booking.free') : formatPrice(payablePence)}
+        </dd>
+      </div>
+    </>
+  );
+}
+
+/** A close customer owes no deposit: said instead of the card step. */
+export function TierNoDepositNotice({ t }: { t: TiersT }) {
+  return (
+    <div className="rounded-lg border border-zinc-300 bg-zinc-50 p-4 text-sm text-zinc-800" role="status">
+      {t('booking.noDeposit')}
+    </div>
+  );
+}

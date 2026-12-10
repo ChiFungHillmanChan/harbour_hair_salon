@@ -2,6 +2,7 @@ import { createHmac } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { SignJWT, jwtVerify } from 'jose';
 import { normalizeLocale, type Locale } from '@/i18n/config';
+import { sanitizeRedirect } from '@/app/lib/redirect';
 
 /**
  * Proof that an account receives mail at its address.
@@ -32,8 +33,13 @@ function verificationKey(): Uint8Array {
   return createHmac('sha256', secret).update(PURPOSE).digest();
 }
 
-export async function createEmailVerificationToken(user: { id: string; email: string }, locale: Locale): Promise<string> {
-  return new SignJWT({ purpose: PURPOSE, email: user.email.trim().toLowerCase(), locale })
+/**
+ * `next`: the page to continue on once confirmed (the booking wizard with its
+ * choices, plan §5 A0). Signed with the rest, and sanitized again on reading.
+ */
+export async function createEmailVerificationToken(user: { id: string; email: string }, locale: Locale, next?: string | null): Promise<string> {
+  const returnTo = next ? sanitizeRedirect(next) : '/';
+  return new SignJWT({ purpose: PURPOSE, email: user.email.trim().toLowerCase(), locale, ...(returnTo !== '/' ? { next: returnTo } : {}) })
     .setProtectedHeader({ alg: 'HS256' })
     .setSubject(user.id)
     .setIssuedAt()
@@ -41,7 +47,7 @@ export async function createEmailVerificationToken(user: { id: string; email: st
     .sign(verificationKey());
 }
 
-export type EmailVerificationClaim = { userId: string; email: string; locale: Locale | null };
+export type EmailVerificationClaim = { userId: string; email: string; locale: Locale | null; next?: string };
 
 /** The account and address a link was issued for, or null for anything forged, altered or expired. */
 export async function readEmailVerificationToken(token: string): Promise<EmailVerificationClaim | null> {
@@ -49,10 +55,12 @@ export async function readEmailVerificationToken(token: string): Promise<EmailVe
   try {
     const { payload } = await jwtVerify(token, verificationKey(), { algorithms: ['HS256'] });
     if (payload.purpose !== PURPOSE || typeof payload.sub !== 'string' || !payload.sub || typeof payload.email !== 'string') return null;
+    const next = typeof payload.next === 'string' ? sanitizeRedirect(payload.next) : '/';
     return {
       userId: payload.sub,
       email: payload.email,
       locale: normalizeLocale(typeof payload.locale === 'string' ? payload.locale : null),
+      ...(next !== '/' ? { next } : {}),
     };
   } catch {
     return null;

@@ -24,6 +24,11 @@ import adminContent from './adminContent';
 import adminOps from './adminOps';
 import adminStaff from './adminStaff';
 import kiosk from './kiosk';
+import tiers from './tiers';
+import billing from './billing';
+import customerRecords from './customerRecords';
+import depositRefund from './depositRefund';
+import bookingAccess from './bookingAccess';
 
 /** Typed against the English tree: a missing or extra key fails the type check. */
 export const zh: Localized<Messages> = {
@@ -52,4 +57,9 @@ export const zh: Localized<Messages> = {
   adminOps,
   adminStaff,
   kiosk,
+  tiers,
+  billing,
+  customerRecords,
+  depositRefund,
+  bookingAccess,
 };

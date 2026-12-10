@@ -308,7 +308,9 @@ const adminOps: Localized<Messages['adminOps']> = {
         REQUEST_RECEIVED: '已收到預約申請',
         REQUEST_LAPSED: '預約申請已失效',
         LATE_CANCELLED: '遲到取消',
+        DEPOSIT_REFUNDED: '訂金已退還',
         SALON_ALERT: '店方通知',
+        SALON_REPLY_REMINDER: '回覆提醒（店方）',
         CONFIRMATION: '預約確認',
         CANCELLATION: '取消預約',
         RESCHEDULE: '預約改期',
@@ -391,6 +393,8 @@ const adminOps: Localized<Messages['adminOps']> = {
         STAFF_CANCELLED: '髮廊取消',
         SLOT_LOST: '時段已不可預約',
         LATE_CAPTURE: '預約結束後才被收取',
+        STAFF_REFUND: '職員退款（預約保留）',
+        SQUARE_DASHBOARD: '在 Square Dashboard 退款',
         REQUEST_LAPSED: '申請未能在預約時間結束前獲確認',
       },
       age: {

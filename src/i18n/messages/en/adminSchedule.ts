@@ -68,6 +68,10 @@ const adminSchedule = {
     decline: 'Decline',
     declineConfirm: 'Decline this booking request? The customer will need to book again.',
     expired: 'Time passed — can no longer be confirmed',
+    /** Reply deadline (owner decision 2026-12-10, Admin → Settings): hours left, rounded up. */
+    replyWithin: { one: 'Reply within {count} hour', other: 'Reply within {count} hours' },
+    replyOverdue: 'Reply time is up — it lapses at the next check (you can still confirm it until then)',
+    replyBy: 'Lapses if not answered by {at}',
   },
   rescheduleRequests: {
     stat: 'Reschedule requests',
@@ -163,8 +167,8 @@ const adminSchedule = {
       refundStatus: {
         REQUESTED: 'not yet accepted by Square (asked again automatically)',
         SUBMITTING: 'being sent to Square right now (re-check in a few minutes)',
-        PENDING: 'accepted by Square, on its way to the customer',
-        COMPLETED: 'completed',
+        PENDING: 'refunded (Square accepted it; the customer usually sees it within 2–3 working days)',
+        COMPLETED: 'refunded',
         FAILED: 'failed — refund the customer another way',
         REJECTED: 'rejected — refund the customer another way',
         UNKNOWN: 'not yet confirmed by Square (asked again with the same key)',

@@ -41,6 +41,7 @@ export default async function AdminSettingsPage() {
     booksyUrl: settings.booksyUrl,
     bookingEnabled: settings.bookingEnabled,
     salonNotificationLocale: settings.salonNotificationLocale,
+    pendingResponseHours: settings.pendingResponseHours,
     // The live row's instant: it decides whether the late-arrival box shows ticked.
     lateAutoCancelSince: settings.lateAutoCancelSince,
     // Beta testers, shown one per line (stored ", "-joined).

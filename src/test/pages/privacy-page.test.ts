@@ -14,6 +14,7 @@ import { EMAIL_SEND_DAILY_POLICY } from '../../app/lib/rate-limit';
 import { LATE_ARRIVAL_CANCEL_MINUTES } from '../../app/lib/booking-constants';
 import { GOOGLE_RETENTION_MONTHS } from '../../app/services/google-calendar-push';
 import { GOOGLE_DIARY_RETENTION_DAYS } from '../../app/services/google-diary-classify';
+import { TREATMENT_MEDIA_RETENTION_MONTHS } from '../../app/services/treatment-media-purge';
 
 type Element = { type: unknown; props: Record<string, unknown> };
 
@@ -131,7 +132,7 @@ test('the notice names every cookie the code sets for visitors', async () => {
 
 test('the periods the notice states are the ones the code enforces', async () => {
   const en = (await privacyPage('en-GB')).text;
-  assert.ok(en.includes('Last updated: 15 November 2026'));
+  assert.ok(en.includes('Last updated: 10 December 2026'));
   assert.ok(en.includes(`email confirmation after ${EMAIL_VERIFICATION_TTL_HOURS} hours`));
   assert.ok(en.includes(`password reset after ${RESET_TOKEN_TTL_MS / 3_600_000} hour`));
   assert.ok(en.includes(`unsubscribe after ${UNSUBSCRIBE_TOKEN_TTL_DAYS} days`));
@@ -141,7 +142,7 @@ test('the periods the notice states are the ones the code enforces', async () =>
   assert.ok(en.includes(`within ${(EMAIL_SEND_DAILY_POLICY.windowSeconds * 2) / 86_400} days`));
 
   const zh = (await privacyPage('zh-HK')).text;
-  assert.ok(zh.includes('最後更新：2026年11月15日'));
+  assert.ok(zh.includes('最後更新：2026年12月10日'));
   assert.ok(zh.includes(`電郵確認連結為 ${EMAIL_VERIFICATION_TTL_HOURS} 小時`));
   assert.ok(zh.includes(`重設密碼連結為 ${RESET_TOKEN_TTL_MS / 3_600_000} 小時`));
   assert.ok(zh.includes(`取消訂閱連結為 ${UNSUBSCRIBE_TOKEN_TTL_DAYS} 日`));
@@ -188,4 +189,27 @@ test('the emails line lists only what is sent, and there is no review-invitation
   const zh = (await privacyPage('zh-HK')).text;
   assert.ok(zh.includes('我們發給你的電郵：預約確認、提醒、改期、取消，和本店未能確認你的預約申請或改期要求時的通知，以及每封電郵是否成功送達。'));
   assert.doesNotMatch(zh, /評價邀請|了解你對服務的意見/);
+});
+
+// Customer tiers (owner decisions 2026-12-10): what is recorded, and the basis.
+for (const locale of ['en-GB', 'zh-HK'] as const) {
+  test(`the ${locale} privacy notice says how a customer tier is recorded`, async () => {
+    const page = await privacyPage(locale);
+    const tierUse = translator(locale, 'tiers')('privacy.use').replace(/<\/?\w+>/g, '');
+    assert.ok(page.text.includes(tierUse), page.text.slice(0, 200));
+  });
+}
+// Plan §4 (owner decision 2026-12-10): treatment photos and videos, with consent, staff only.
+test('the notice covers treatment records, photos and videos: consent, staff only, EU storage, 2 years after the last visit, erased on request', async () => {
+  assert.equal(TREATMENT_MEDIA_RETENTION_MONTHS / 12, 2);
+  const en = (await privacyPage('en-GB')).text;
+  assert.ok(en.includes('With your consent, they may also take photos or short videos of your hair'));
+  assert.ok(en.includes('Only our staff can see them'));
+  assert.ok(en.includes('a private storage space in the European Union (R2)'));
+  assert.ok(en.includes(`up to ${TREATMENT_MEDIA_RETENTION_MONTHS / 12} years after your last visit, then deleted automatically`));
+  assert.ok(en.includes('If you ask us to delete your account, or to delete them sooner, we delete them straight away.'));
+  const zh = (await privacyPage('zh-HK')).text;
+  assert.ok(zh.includes('在你同意的情況下'));
+  assert.ok(zh.includes(`最多保存至你最後一次到訪後 ${TREATMENT_MEDIA_RETENTION_MONTHS / 12} 年`));
+  assert.ok(zh.includes('只有本店員工可以查看'));
 });

@@ -2,9 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { safeCompare } from '../reminders/reminder-window';
 import { runHousekeeping } from '@/app/services/housekeeping-service';
 import { lapseStartedPendingRequests } from '@/app/services/pending-request-lapse';
+import { readPendingResponseHours } from '@/app/services/pending-reply-deadline';
 import { reconcilePayments } from '@/app/services/payment-reconciliation';
 import { runGoogleCalendarJob } from '@/app/services/google-calendar-job';
 import { describeFault } from '@/app/lib/fault';
+import { runTreatmentRetention } from '@/app/services/treatment-media-purge';
 
 // Retention, request lapses, card-deposit reconciliation and the daily Google
 // Calendar run share this one daily wake; each Square or Google call can take
@@ -46,7 +48,8 @@ export async function GET(request: NextRequest) {
   // then kept). Never fails the retention run.
   let requests = { lapsed: 0, failed: 0 };
   try {
-    requests = await lapseStartedPendingRequests(new Date(), { takenDeposits: true });
+    // The salon's reply deadline too (2026-12-10): one that passed overnight lapses here.
+    requests = await lapseStartedPendingRequests(new Date(), { takenDeposits: true, replyHours: await readPendingResponseHours() });
   } catch (error) {
     console.error('Booking-request lapse in housekeeping failed:', error instanceof Error ? error.name : 'unknown');
     requests = { lapsed: 0, failed: 1 };
@@ -76,7 +79,18 @@ export async function GET(request: NextRequest) {
     console.error('Google Calendar in housekeeping failed', describeFault(error));
     googleCalendar = { error: true };
   }
-  const steps = { requestsLapsed: requests.lapsed, requestLapseFailed: requests.failed, payments, googleCalendar };
+  // Treatment records, photos and videos of customers whose last visit was
+  // over 2 years ago (owner decision 2026-12-10, privacy notice), plus uploads
+  // never confirmed: files first, then rows; a bounded batch a day, and it
+  // starts nothing in this function's last 30 seconds. Never fails the run.
+  let treatmentRetention: Awaited<ReturnType<typeof runTreatmentRetention>> | { failed: 1 };
+  try {
+    treatmentRetention = await runTreatmentRetention({ deadline });
+  } catch (error) {
+    console.error('Treatment record retention in housekeeping failed', describeFault(error));
+    treatmentRetention = { failed: 1 };
+  }
+  const steps = { requestsLapsed: requests.lapsed, requestLapseFailed: requests.failed, payments, googleCalendar, treatmentRetention };
   if (!result) return NextResponse.json({ error: 'Housekeeping failed', ...steps }, { status: 503 });
   return NextResponse.json({ ...result, ...steps });
 }

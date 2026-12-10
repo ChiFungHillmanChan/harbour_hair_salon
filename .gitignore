@@ -66,3 +66,6 @@ next-env.d.ts
 # (readme/backend-database-audit-2026-09-16-cantonese.md predates this and stays tracked.)
 /*_report.md
 /readme/*-audit-*.md
+
+# Treatment photos/videos stored by the dev-only local media driver (lib/media-storage.ts)
+/.local-media/

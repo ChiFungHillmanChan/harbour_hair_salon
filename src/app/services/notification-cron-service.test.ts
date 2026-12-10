@@ -6,7 +6,8 @@ const now = new Date('2026-09-11T12:00:00Z');
 before(() => mock.timers.enable({ apis: ['Date'], now }));
 after(() => mock.timers.reset());
 
-function fixture(prefixSize = 100, advanceOnEnqueue = false, placeholderIds: string[] = [], lapseFails = false, requestLapseFails = false) {
+function fixture(prefixSize = 100, advanceOnEnqueue = false, placeholderIds: string[] = [], lapseFails = false, requestLapseFails = false,
+  reply: { hours?: number | null; reminderFails?: boolean } = {}) {
   let dispatchCalls = 0;
   const createdAt: Date[] = [];
   let lapseCalls = 0;
@@ -72,12 +73,21 @@ function fixture(prefixSize = 100, advanceOnEnqueue = false, placeholderIds: str
   const service = loadServerModule<typeof import('./notification-cron-service')>('src/app/services/notification-cron-service.ts', {
     '@/app/lib/prisma': db,
     './reschedule-request-lapse': { lapseExpiredRescheduleRequests: async () => { lapseCalls++; if (lapseFails) throw new Error('boom'); return { lapsed: 0, failed: 0 }; } },
-    './pending-request-lapse': { lapseStartedPendingRequests: async (at: Date, options?: { takenDeposits?: boolean }) => {
+    './pending-request-lapse': { lapseStartedPendingRequests: async (at: Date, options?: { takenDeposits?: boolean; replyHours?: number | null }) => {
       // Review I-E: a taken deposit is only ever lapsed (and refunded) by the daily housekeeping run.
-      steps.push(`request-lapse@${at.toISOString()}${options?.takenDeposits ? '+taken-deposits' : ''}`);
+      steps.push(`request-lapse@${at.toISOString()}${options?.takenDeposits ? '+taken-deposits' : ''}${options?.replyHours ? `+reply-${options.replyHours}h` : ''}`);
       if (requestLapseFails) throw new Error('boom');
       return { lapsed: 2, failed: 0 };
     } },
+    // The salon's reply deadline (2026-12-10): read once per run, then the staff reminders.
+    './pending-reply-deadline': {
+      readPendingResponseHours: async () => (steps.push('reply-hours'), reply.hours === undefined ? 24 : reply.hours),
+      remindPendingRequestsAwaitingReply: async (at: Date, hours: number) => {
+        steps.push(`reply-reminder@${at.toISOString()}+${hours}h`);
+        if (reply.reminderFails) throw new Error('boom');
+        return { reminded: 1, failed: 0 };
+      },
+    },
     './notification-outbox-service': {
       enqueueAppointmentNotification: async (_db: unknown, kind: string, row: (typeof rows)[number]) => {
         enqueueAttempts++;
@@ -253,7 +263,8 @@ test('a failing lapse step never blocks discovery or delivery and is recorded', 
 test('each claimed run closes started booking requests before delivery, so their emails go out in the same tick', async () => {
   const f = fixture(0);
   const [first, second] = await Promise.all([f.service.runNotificationCron('notifications'), f.service.runNotificationCron('reminders')]);
-  assert.deepEqual(f.steps, [`request-lapse@${now.toISOString()}`, 'dispatch'], 'once per claimed run, before dispatch; a busy run does not; never taken deposits');
+  assert.deepEqual(f.steps, ['reply-hours', `request-lapse@${now.toISOString()}+reply-24h`, `reply-reminder@${now.toISOString()}+24h`, 'dispatch'],
+    'once per claimed run, before dispatch; a busy run does not; never taken deposits; the reply deadline before the lapses, the reminders after them');
   const claimed = 'busy' in first ? second : first;
   assert.equal('requestsLapsed' in claimed ? claimed.requestsLapsed : undefined, 2);
 });
@@ -264,6 +275,24 @@ test('a failing booking-request lapse step never blocks delivery and is recorded
   const result = await f.service.runNotificationCron('notifications');
   assert.equal(f.dispatchCalls(), 1);
   assert.equal('requestLapseFailed' in result ? result.requestLapseFailed : undefined, 1);
+});
+
+test('the reply reminders are counted, and a failing reminder step never blocks delivery', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const ok = await fixture(0).service.runNotificationCron('notifications');
+  assert.equal('replyReminders' in ok ? ok.replyReminders : undefined, 1);
+  const f = fixture(0, false, [], false, false, { reminderFails: true });
+  const result = await f.service.runNotificationCron('notifications');
+  assert.equal(f.dispatchCalls(), 1);
+  assert.equal('replyReminderFailed' in result ? result.replyReminderFailed : undefined, 1);
+});
+
+// Lapsing at a deadline the salon did not choose cannot be undone: an
+// unreadable setting skips the deadline (and its reminders) for this run only.
+test('without a readable reply deadline the run lapses by the old rules only and sends no reminders', async () => {
+  const f = fixture(0, false, [], false, false, { hours: null });
+  await f.service.runNotificationCron('notifications');
+  assert.deepEqual(f.steps, ['reply-hours', `request-lapse@${now.toISOString()}`, 'dispatch']);
 });
 
 test('a busy hand-over leaves an earlier failure on that schedule visible', async () => {

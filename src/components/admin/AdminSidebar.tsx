@@ -13,6 +13,7 @@ import type { MessageKey } from '@/i18n/translator';
 
 const NAV_LINKS: { href: string; label: MessageKey<Messages['admin']> }[] = [
   { href: '/admin', label: 'nav.schedule' },
+  { href: '/admin/today', label: 'nav.today' },
   { href: '/admin/opening-hours', label: 'nav.openingHours' },
   { href: '/admin/services', label: 'nav.services' },
   { href: '/admin/categories', label: 'nav.categories' },
@@ -22,6 +23,7 @@ const NAV_LINKS: { href: string; label: MessageKey<Messages['admin']> }[] = [
   { href: '/admin/offers', label: 'nav.offers' },
   { href: '/admin/reviews', label: 'nav.reviews' },
   { href: '/admin/blog', label: 'nav.journal' },
+  { href: '/admin/customers', label: 'nav.customers' },
   { href: '/admin/users', label: 'nav.users' },
   { href: '/admin/settings', label: 'nav.settings' },
   { href: '/admin/integrations', label: 'nav.integrations' },
@@ -39,7 +41,8 @@ function isActive(path: string, href: string): boolean {
 }
 
 interface AdminSidebarProps {
-  userId: string;
+  /** Who is signed in: the account's email, else its name (layout.tsx). */
+  displayName: string;
 }
 
 /** Disables itself once the sign-out POST has left so it can't be re-clicked. */
@@ -61,7 +64,7 @@ function SignOutButton({ pending }: { pending: boolean }) {
  * route-change all close it). From lg up it is the always-visible sidebar,
  * sticky and viewport-height so Sign Out stays reachable on short screens.
  */
-export function AdminSidebar({ userId }: AdminSidebarProps) {
+export function AdminSidebar({ displayName }: AdminSidebarProps) {
   const [open, setOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const drawerRef = useRef<HTMLElement>(null);
@@ -179,7 +182,10 @@ export function AdminSidebar({ userId }: AdminSidebarProps) {
           <LanguageSwitcher tone="dark" className="-ml-1" />
         </div>
 
-        <nav aria-label={t('sidebar.navLabel')} className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain p-4">
+        {/* The list scrolls on short screens without a visible scrollbar: a
+            light system scrollbar narrowed the list, so the highlighted item
+            no longer lined up with the Sign Out box (client, 2026-12-10). */}
+        <nav aria-label={t('sidebar.navLabel')} className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain p-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {NAV_LINKS.map(({ href, label }) => {
             const active = isActive(path, href);
             return (
@@ -199,7 +205,7 @@ export function AdminSidebar({ userId }: AdminSidebarProps) {
         <div className="shrink-0 border-t border-zinc-800 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
           <div className="mb-4 px-4">
             <p className="text-xs uppercase text-zinc-500">{t('sidebar.loggedInAs')}</p>
-            <p className="truncate text-sm font-medium">{userId}</p>
+            <p className="truncate text-sm font-medium" title={displayName}>{displayName}</p>
           </div>
           {/* A plain POST: the route ends every session of this admin and
               clears the site's cache and storage. Unsaved drafts kept for a

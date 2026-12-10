@@ -33,6 +33,8 @@ function loadForm(locale: Locale = 'en-GB', typed?: string) {
     '@/app/actions/admin-settings': { updateSiteSettings: async () => ({ status: 'idle' }) },
     '@/i18n/client': { useT: (namespace: Namespace) => translator(locale, namespace) },
     '@/i18n/draft-store': { clearDraft: () => undefined, usePreservedForm: () => ({ current: null }) },
+    // Its own component and test (PendingResponseHoursField.test.ts).
+    './PendingResponseHoursField': { PendingResponseHoursField: function PendingResponseHoursField() { return null; } },
   });
   return { form, changes };
 }
@@ -73,12 +75,15 @@ test('the settings form uses the field with the saved percentage, and says a fix
   const settings = {
     bookingEnabled: true, depositsEnabled: true, depositPercent: 25, depositMinimumServicePence: 2000, phone: '0113 496 0000',
     salonNotificationLocale: 'en-GB', instagramUrl: '', googleBusinessUrl: '', facebookUrl: '', treatwellUrl: '', freshaUrl: '', booksyUrl: '',
-    twitterHandle: '', gscVerification: '',
+    twitterHandle: '', gscVerification: '', pendingResponseHours: 36,
   };
   const { form } = loadForm('en-GB');
   const nodes = elements(form.SiteSettingsForm({ settings: settings as never }));
   const field = nodes.find((node) => node.type === form.DepositPercentField);
   assert.equal(field?.props.defaultValue, 25);
+  // The reply deadline (2026-12-10) is in the booking section, with the saved hours.
+  const reply = nodes.find((node) => typeof node.type === 'function' && (node.type as { name: string }).name === 'PendingResponseHoursField');
+  assert.equal(reply?.props.defaultValue, 36, 'the reply-deadline box is mounted with the saved hours');
   const minimumHelp = nodes.find((node) => node.props.id === 'settings-deposit-minimum-help');
   assert.equal(text(minimumHelp), 'Services priced below this take no deposit, unless the service has its own fixed deposit. 0.00 means every priced service does.');
   assert.match(translator('zh-HK', 'adminContent')('settings.deposits.minimumHelp'), /除非該服務設有自己的固定訂金/);

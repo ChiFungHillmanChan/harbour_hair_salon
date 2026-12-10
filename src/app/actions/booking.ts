@@ -39,6 +39,7 @@ import { createPaymentAttemptService, depositPaymentNote, depositRequestJson, re
 import { OPERATIONS_MESSAGES } from '@/app/services/operations-messages';
 import { planDepositForClosing, settleDepositAfterCommit, settleDepositBeforeClosing } from '@/app/services/deposit-lifecycle';
 import { normalizeContactPhone } from '@/app/lib/phone';
+import { CUSTOMER_TIERS, type CustomerTier } from '@/app/lib/customer-tier';
 
 // bookingLimiter curbs calendar-blockade abuse. It comes from lib/rate-limit.ts,
 // which falls back to in-process limiting when Upstash is unconfigured. (The
@@ -128,8 +129,12 @@ type CreateBookingInput = {
   time: string;
   discountCode?: string;
   consultationForServiceId?: string;
-  /** The price the customer saw and confirmed (see pricing/quote.ts). */
-  expectedQuote?: { serviceId: string; priceVersion: number; amountPence: number };
+  /**
+   * The price the customer saw and confirmed (see pricing/quote.ts), with the
+   * tier the page was quoted (previewBookingQuote; missing = NONE). The tier
+   * itself is always read from the customer's row: this is only compared.
+   */
+  expectedQuote?: { serviceId: string; priceVersion: number; amountPence: number; tier?: CustomerTier };
   /**
    * The card deposit the page showed and tokenized for, in pence. The server
    * works the deposit out again and refuses (QUOTE_CHANGED) on any difference.
@@ -163,6 +168,7 @@ const createBookingSchema = z.object({
     serviceId: z.string().min(1).max(64),
     priceVersion: z.number().int().min(0),
     amountPence: z.number().int().min(0),
+    tier: z.enum(CUSTOMER_TIERS).optional(),
   }).optional(),
   expectedDepositPence: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
   paymentToken: z.string().min(1).max(2048).regex(/^\S+$/).optional(),
@@ -355,15 +361,15 @@ export async function validateDiscountCode(code: string) {
 }
 
 /** The part of a quote the booking page needs to show and re-confirm a price. */
-export type ClientQuote = Pick<PriceQuote, 'serviceId' | 'priceVersion' | 'amountPence' | 'priceType' | 'vatDisplay' | 'priceNature' | 'breakdown'>;
+export type ClientQuote = Pick<PriceQuote, 'serviceId' | 'priceVersion' | 'amountPence' | 'priceType' | 'vatDisplay' | 'priceNature' | 'breakdown' | 'tier'>;
 
 function toClientQuote(quote: PriceQuote): ClientQuote {
-  const { serviceId, priceVersion, amountPence, priceType, vatDisplay, priceNature, breakdown } = quote;
-  return { serviceId, priceVersion, amountPence, priceType, vatDisplay, priceNature, breakdown };
+  const { serviceId, priceVersion, amountPence, priceType, vatDisplay, priceNature, breakdown, tier } = quote;
+  return { serviceId, priceVersion, amountPence, priceType, vatDisplay, priceNature, breakdown, ...(tier ? { tier } : {}) };
 }
 
 /** A booking's price split: the card deposit now, the rest in the salon (see actions/booking-quote.ts). */
-export type DepositSplit = { amountPence: number; depositPence: number; remainderPence: number };
+export type DepositSplit = { amountPence: number; tier: CustomerTier; tierDiscountPence: number; payablePence: number; depositPence: number; remainderPence: number };
 
 export type SubmitBookingResult =
   /**
@@ -531,9 +537,11 @@ async function submitBookingRequest(data: z.infer<typeof createBookingSchema>): 
   // The deposit is worked out here, from current data (the SiteSettings row,
   // the service's own override, the server quote) — never an amount the page
   // sends. Staff-entered bookings never come through here and never take one.
+  // The customer's tier is read from their own row with it: a VIP's deposit is
+  // a share of the discounted price, a close customer's is 0 (no card step).
   let priced: Awaited<ReturnType<typeof quoteDepositForNewBooking>>;
   try {
-    priced = await quoteDepositForNewBooking(prisma, validData.serviceId);
+    priced = await quoteDepositForNewBooking(prisma, validData.serviceId, session.userId);
   } catch (error) {
     // Unknown, retired or inconsistently priced services are ordinary
     // refusals; anything else (database, an impossible deposit policy) is a fault.
@@ -547,6 +555,15 @@ async function submitBookingRequest(data: z.infer<typeof createBookingSchema>): 
   // at this point. The confirmation email goes out when an admin approves it —
   // see updateAppointmentStatus in actions/admin.ts. What is sent after it is
   // the customer's "we got your request" acknowledgement plus the salon's alert.
+  // The tier the page was quoted must still be the customer's tier before
+  // anything is held or booked: otherwise the deposit (or its absence) was
+  // worked out for a tier staff have since changed. Answered like a new price
+  // (the page re-reads the quote and the deposit). The booking transaction
+  // compares again with the tier it reads itself.
+  if ((validData.expectedQuote?.tier ?? 'NONE') !== (priced.quote.tier?.tier ?? 'NONE')) {
+    return bookingFailure(new PriceChangedError(priced.quote), locale);
+  }
+
   const request = {
     serviceId: validData.serviceId,
     date: fullDate,
@@ -673,7 +690,7 @@ async function submitWithDeposit(context: {
   locale: Locale;
   userId: string;
   input: z.infer<typeof createBookingSchema>;
-  request: { serviceId: string; date: Date; userId: string; expectedQuote: { serviceId: string; priceVersion: number; amountPence: number } | null };
+  request: { serviceId: string; date: Date; userId: string; expectedQuote: { serviceId: string; priceVersion: number; amountPence: number; tier?: CustomerTier } | null };
   priced: Awaited<ReturnType<typeof quoteDepositForNewBooking>>;
   book: (deposit?: BookingDeposit) => Promise<BookedRequest>;
   announce: (appointmentId: string) => void;
@@ -698,7 +715,13 @@ async function submitWithDeposit(context: {
   // The page tokenized the card for exactly this amount (3-D Secure shows it
   // to the customer): any difference means they must review it again.
   if (input.expectedDepositPence !== deposit.depositPence) {
-    return { ...failure(locale, 'QUOTE_CHANGED'), deposit: { amountPence: quote.amountPence, depositPence: deposit.depositPence, remainderPence: deposit.remainderPence } };
+    return {
+      ...failure(locale, 'QUOTE_CHANGED'),
+      deposit: {
+        amountPence: quote.amountPence, tier: quote.tier?.tier ?? 'NONE', tierDiscountPence: quote.tier?.discountPence ?? 0,
+        payablePence: quote.tier?.payablePence ?? quote.amountPence, depositPence: deposit.depositPence, remainderPence: deposit.remainderPence,
+      },
+    };
   }
   const { attemptKey, paymentToken } = input;
   if (!attemptKey || !paymentToken) return failure(locale, 'PAYMENT_REQUIRED');
@@ -752,7 +775,8 @@ async function submitWithDeposit(context: {
     userId,
     attemptKey,
     amountPence: deposit.depositPence,
-    quoteAmountPence: quote.amountPence,
+    // The price the deposit was worked out from: after any tier discount.
+    quoteAmountPence: quote.tier?.payablePence ?? quote.amountPence,
     policy: deposit.policy,
     request: fingerprint,
     config,

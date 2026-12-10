@@ -108,7 +108,7 @@ test('the board carries each booking\'s recorded price and only bookable options
     durationMinutes: 120, durationSource: 'SERVICE', discountsApplied: false, priceSource: null };
   const base = { date: new Date('2026-10-23T10:00:00Z'), status: 'CONFIRMED', stylistId: 's1', serviceId: 'svc', updatedAt: new Date('2026-10-01T00:00:00Z'),
     durationAtBooking: 60, notes: null, user: { id: 'u1', name: 'Mei', email: 'mei@example.test' }, stylist: { name: 'Ivan', calendarColor: null },
-    service: { name: 'Colour', duration: 60, calendarColor: null } };
+    service: { name: 'Colour', duration: 60, calendarColor: null }, items: [] as Record<string, unknown>[] };
   const db = {
     appointment: {
       count: async () => 0,
@@ -116,6 +116,13 @@ test('the board carries each booking\'s recorded price and only bookable options
       findMany: async ({ where }: { where: { status?: string } }) => where.status === 'PENDING' ? [] : [
         { ...base, id: 'legacy', priceAtBooking: null, quoteJson: null },
         { ...base, id: 'quoted', priceAtBooking: '142.00', quoteJson: JSON.stringify(quote) },
+        // Staff added a £45 line to the bill (admin-appointment-items.ts).
+        { ...base, id: 'billed', priceAtBooking: '142.00', quoteJson: JSON.stringify(quote), items: [
+          { id: 'i1', kind: 'CUSTOM', label: 'Add colour', labelZh: null, pricePence: 4500, durationMin: 30, removedAt: null },
+        ] },
+        { ...base, id: 'unpriced', priceAtBooking: null, quoteJson: null, items: [
+          { id: 'i2', kind: 'CUSTOM', label: 'Add colour', labelZh: null, pricePence: 4500, durationMin: 30, removedAt: null },
+        ] },
       ],
     },
     stylist: { findMany: async () => [] },
@@ -139,6 +146,10 @@ test('the board carries each booking\'s recorded price and only bookable options
   assert.deepEqual(byId.get('legacy')?.price, { known: false }, 'no recorded price stays unknown — never the current service price or £0');
   assert.deepEqual(byId.get('quoted')?.price, { known: true, amountPence: 14200, priceType: 'NHS', vatDisplay: 'EXCLUDED', priceNature: 'SUBJECT_TO_CONSULTATION' });
   assert.ok(!('price' in (byId.get('legacy')?.service ?? {})), 'today\'s service price never reaches the board');
+  assert.equal(byId.get('quoted')?.billPrice, null, 'no bill lines: the recorded price stands');
+  assert.deepEqual(byId.get('billed')?.billPrice, { known: true, amountPence: 18700, priceType: 'NHS', vatDisplay: 'EXCLUDED', priceNature: 'SUBJECT_TO_CONSULTATION' }, 'booked £142 + added £45');
+  assert.deepEqual(byId.get('billed')?.price, { known: true, amountPence: 14200, priceType: 'NHS', vatDisplay: 'EXCLUDED', priceNature: 'SUBJECT_TO_CONSULTATION' }, 'the recorded price is untouched');
+  assert.deepEqual(byId.get('unpriced')?.billPrice, { known: false }, 'an unknown booked price keeps the bill unknown');
   assert.deepEqual(result.services.map((service) => [service.id, service.amountPence, service.isBookable]), [['open', 4000, true], ['retired', 3500, false]]);
 });
 
@@ -147,7 +158,7 @@ test('the board carries each booking\'s recorded price and only bookable options
 test('the board names a refund staff may mark settled outside the website, with its amount', async () => {
   const base = { date: new Date('2026-10-23T10:00:00Z'), status: 'CANCELLED', stylistId: 's1', serviceId: 'svc', updatedAt: new Date('2026-10-01T00:00:00Z'),
     durationAtBooking: 60, notes: null, priceAtBooking: null, quoteJson: null, user: { id: 'u1', name: 'Mei', email: 'mei@example.test' },
-    stylist: { name: 'Ivan', calendarColor: null }, service: { name: 'Colour', duration: 60, calendarColor: null } };
+    stylist: { name: 'Ivan', calendarColor: null }, service: { name: 'Colour', duration: 60, calendarColor: null }, items: [] };
   let select: { paymentAttempt?: unknown } = {};
   const db = {
     appointment: {
@@ -175,7 +186,8 @@ test('the board names a refund staff may mark settled outside the website, with 
   const result = await getAdminCalendarData({ date: '2026-10-23', view: 'day' });
   const byId = new Map(result.appointments.map((row) => [row.id, row]));
   assert.deepEqual(byId.get('stuck')?.deposit, { state: 'REFUND_PENDING', amountPence: 2000, refundToSettle: { id: 'refund-1', amountPence: 2000 } });
-  assert.deepEqual(byId.get('moving')?.deposit, { state: 'REFUND_PENDING', amountPence: 2000 }, 'Square is still handling it');
+  // Square accepted it (plan §7b): refunded, with the working-day sentence while it is PENDING.
+  assert.deepEqual(byId.get('moving')?.deposit, { state: 'REFUNDED', amountPence: 2000, inTransit: true }, 'Square accepted it');
   assert.doesNotMatch(JSON.stringify(select.paymentAttempt), /squarePaymentId|squareRefundId|idempotencyKey/, 'never Square ids or keys');
 });
 
@@ -268,4 +280,69 @@ test('dialog services load offering names and published translations without cha
   assert.equal(result.services[0].priceType, 'NHS');
   assert.equal(result.services[1].offering, null);
   assert.deepEqual(translationQueries.map((query) => query.entityType), ['SERVICE', 'SERVICE_OFFERING']);
+});
+
+// Reply deadline (owner decision 2026-12-10): each online request in the
+// "awaiting confirmation" list carries when staff must answer it by; a staff
+// pencil-in (no version-0 salon alert) never lapses early, so it carries none.
+test('pending requests carry their reply deadline from the live setting; pencil-ins and an unreadable setting carry none', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const made = new Date('2026-12-14T09:00:00Z');
+  const pending = [
+    { id: 'online-far', date: new Date('2026-12-20T10:00:00Z'), createdAt: made, notifications: [{ id: 'n1' }], status: 'PENDING', user: { name: 'A' }, stylist: { name: 'S' }, service: { name: 'Cut' } },
+    { id: 'online-soon', date: new Date('2026-12-14T15:00:00Z'), createdAt: made, notifications: [{ id: 'n2' }], status: 'PENDING', user: { name: 'B' }, stylist: { name: 'S' }, service: { name: 'Cut' } },
+    { id: 'pencil', date: new Date('2026-12-20T10:00:00Z'), createdAt: made, notifications: [], status: 'PENDING', user: { name: 'C' }, stylist: { name: 'S' }, service: { name: 'Cut' } },
+  ];
+  const selects: Record<string, unknown>[] = [];
+  const load = (settings: () => Promise<unknown>) => loadServerModule<typeof import('./admin-calendar-data')>('src/app/services/admin-calendar-data.ts', {
+    '@/app/lib/prisma': { __esModule: true, getDatabaseProvider: () => 'postgresql', default: {
+      appointment: {
+        findMany: async (query: { where: { status?: string }; select: Record<string, unknown> }) => {
+          if (query.where.status !== 'PENDING') return [];
+          selects.push(query.select);
+          return pending;
+        },
+        groupBy: async () => [], count: async () => 3,
+      },
+      siteSettings: { findUnique: settings },
+      $queryRaw: async () => [{}],
+    } },
+    '@/app/lib/session': { requireAdmin: async () => ({ role: 'ADMIN' }) },
+    './integration-readiness': { getTreatwellSyncCoverage: async () => ({ warning: null }) },
+  });
+  const result = await load(async () => ({ pendingResponseHours: 24 })).getAdminCalendarData({ date: '2026-12-14', view: 'year' });
+  assert.deepEqual(result.pendingAppointments.map((row) => [row.id, row.replyBy]), [
+    ['online-far', '2026-12-15T09:00:00.000Z'],
+    ['online-soon', '2026-12-14T15:00:00.000Z'],
+    ['pencil', null],
+  ]);
+  assert.equal('notifications' in result.pendingAppointments[0], false, 'nothing but the deadline reaches the board');
+  assert.deepEqual(selects[0].notifications, { where: { eventKey: { endsWith: '/0/SALON_ALERT' } }, select: { id: true }, take: 1 });
+  const unreadable = await load(async () => { throw new Error('cold start'); }).getAdminCalendarData({ date: '2026-12-14', view: 'year' });
+  assert.deepEqual(unreadable.pendingAppointments.map((row) => row.replyBy), [null, null, null]);
+});
+
+// Customer tiers (owner decisions 2026-12-10): the board shows the customer's
+// tier today (TierBadge) and the discount frozen on the booking.
+test('a board appointment carries the customer\'s tier and the booking\'s frozen tier discount', () => {
+  const { serializeCalendarAppointment, calendarAppointmentSelect } = loadServerModule<typeof import('./admin-calendar-data')>('src/app/services/admin-calendar-data.ts', {
+    '@/app/lib/prisma': { __esModule: true, default: {}, getDatabaseProvider: () => 'postgresql' },
+    '@/app/lib/session': { requireAdmin: async () => ({ userId: 'admin', role: 'ADMIN' }) },
+    './integration-readiness': { getTreatwellSyncCoverage: async () => ({ warning: null }) },
+  });
+  assert.equal(calendarAppointmentSelect.tierAtBooking, true);
+  assert.equal(calendarAppointmentSelect.tierDiscountPence, true);
+  assert.equal(calendarAppointmentSelect.user.select.customerTier, true);
+  const row = {
+    id: 'a', date: new Date('2026-12-12T10:00:00Z'), status: 'CONFIRMED', stylistId: 's', serviceId: 'v', updatedAt: new Date('2026-12-10T10:00:00Z'),
+    durationAtBooking: 60, priceAtBooking: 50, quoteJson: null, notes: null, rescheduleRequestedDate: null, rescheduleRequestedAt: null, arrivedAt: null, depositLockedAt: null,
+    user: { id: 'u', name: 'Ada', email: 'ada@example.com', phone: null, customerTier: 'VIP1' },
+    stylist: { name: 'Lox', calendarColor: null, googleColorId: null }, service: { name: 'Cut', duration: 60, calendarColor: null },
+    paymentAttempt: null, consultationCreditPence: null, consultationCreditFrom: null,
+    tierAtBooking: 'VIP2', tierDiscountPence: 1000,
+  };
+  const serialized = serializeCalendarAppointment(row as never);
+  assert.equal(serialized.user.tier, 'VIP1');
+  assert.deepEqual(serialized.tierDiscount, { tier: 'VIP2', pence: 1000 });
+  assert.equal(serializeCalendarAppointment({ ...row, tierAtBooking: null, tierDiscountPence: null } as never).tierDiscount, null);
 });

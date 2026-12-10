@@ -38,6 +38,18 @@ const csp = [
   "worker-src 'self' blob:",
 ].join('; ') + ';';
 
+// Treatment photos and videos (plan §4, lib/media-storage.ts): staff view and
+// upload them through 5-minute signed links straight to the private Cloudflare
+// R2 bucket's EU endpoint, on the admin pages only (the public site's policy is
+// unchanged). The account id is a secret on Vercel, invisible to the build, so
+// the EU endpoint's domain is named rather than the account's own host.
+// Everything else, frame-src included, is the site policy as it is.
+const treatmentMedia = 'https://*.eu.r2.cloudflarestorage.com';
+const adminCsp = csp
+  .replace("img-src 'self' data: blob: https:", `img-src 'self' data: blob: https: ${treatmentMedia}`)
+  .replace("media-src 'self' blob:", `media-src 'self' blob: ${treatmentMedia}`)
+  .replace("connect-src 'self' https:", `connect-src 'self' https: ${treatmentMedia}`);
+
 const nextConfig: NextConfig = {
   // node-ical is a CommonJS Node library with dynamic requires (timezone data,
   // BigInt usage); webpack-bundling it breaks at build/runtime ("h.BigInt is not
@@ -70,7 +82,12 @@ const nextConfig: NextConfig = {
       { key: 'Content-Security-Policy', value: `${csp} frame-ancestors 'self';` },
       { key: 'X-Robots-Tag', value: 'noindex' },
     ],
-  }],
+  },
+  // After the site-wide rule: for the same header key the last match wins.
+  ...['/admin', '/admin/:path*', '/zh-hk/admin', '/zh-hk/admin/:path*'].map((source) => ({
+    source,
+    headers: [{ key: 'Content-Security-Policy', value: adminCsp }],
+  }))],
 };
 
 export default nextConfig;

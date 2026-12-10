@@ -15,6 +15,7 @@ import { BLOG_POSTS_TAG } from '@/app/services/blog-service';
 import { parsePoundsInput } from '@/app/services/pricing/money';
 import { bookingBetaEmailsSchema, parseBookingBetaEmails } from '@/app/lib/booking-beta';
 import type { MessageParams } from '@/i18n/format';
+import { PENDING_RESPONSE_HOURS_MAX, PENDING_RESPONSE_HOURS_MIN } from '@/app/lib/pending-reply';
 
 async function requireAdmin() {
   const session = await verifySession();
@@ -39,6 +40,16 @@ const wholePercent = z
   .regex(/^\d{1,3}$/, 'DEPOSIT_PERCENT')
   .transform(Number)
   .refine((value) => value <= 100, 'DEPOSIT_PERCENT');
+
+// Whole hours staff have to answer an online request (owner decision
+// 2026-12-10): at least the online notice, at most a week (a card hold lasts
+// up to 7 days). "", "12.5" and "1e2" are refused like the percentage.
+const responseHours = z
+  .string()
+  .trim()
+  .regex(/^\d{1,3}$/, 'RESPONSE_HOURS')
+  .transform(Number)
+  .refine((value) => value >= PENDING_RESPONSE_HOURS_MIN && value <= PENDING_RESPONSE_HOURS_MAX, 'RESPONSE_HOURS');
 
 // Typed in pounds like every price box and stored in pence; blank means £0.
 const poundsAsPence = z.string().transform((text, ctx) => {
@@ -74,6 +85,9 @@ const settingsSchema = z.object({
   // Language of the salon's own new-booking alerts; customer mails follow
   // each booking's own language.
   salonNotificationLocale: z.enum(LOCALES, 'LOCALE').default('zh-HK'),
+  // Unanswered online requests lapse after this many hours. Like the beta
+  // list, a form without the box (a page older than it) leaves it alone.
+  pendingResponseHours: responseHours.optional(),
   // An unchecked checkbox is absent from FormData entirely, so this is parsed
   // from an explicit boolean the action computes rather than from the raw entry.
   bookingEnabled: z.boolean().default(false),
@@ -116,7 +130,8 @@ export async function updateSiteSettings(
     const issue = parsed.error.issues[0];
     const field = String(issue?.path[0] ?? '');
     // The beta list names the address it refused (lib/booking-beta.ts).
-    const params = issue?.code === 'custom' ? issue.params as MessageParams | undefined : undefined;
+    const params = issue?.message === 'RESPONSE_HOURS' ? { min: PENDING_RESPONSE_HOURS_MIN, max: PENDING_RESPONSE_HOURS_MAX }
+      : issue?.code === 'custom' ? issue.params as MessageParams | undefined : undefined;
     const message = t.dynamic(`settings.errors.${issue?.message}`, params, t('settings.errors.INVALID'));
     const label = t.has(`settings.fields.${field}`) ? t.dynamic(`settings.fields.${field}`) : null;
     return { status: 'error', message: label ? t('settings.errors.field', { field: label, message }) : message };
@@ -185,6 +200,7 @@ export async function updateSiteSettings(
         metadata: {
           bookingEnabled: parsed.data.bookingEnabled,
           salonNotificationLocale: parsed.data.salonNotificationLocale,
+          ...(parsed.data.pendingResponseHours === undefined ? {} : { pendingResponseHours: parsed.data.pendingResponseHours }),
           depositsEnabled: parsed.data.depositsEnabled,
           depositPercent: parsed.data.depositPercent,
           depositMinimumServicePence: parsed.data.depositMinimumServicePence,

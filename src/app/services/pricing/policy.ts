@@ -25,6 +25,13 @@ export const DISCOUNTS_PAUSED = true as const;
 // - the booking wizard's discount-code field must show a one-line summary of
 //   those terms linking to /booking-terms (spec 2026-10-16 §5, E2). The wizard
 //   has no code field while this is true, so the summary is built with it.
+//
+// Customer tiers (VIP1/VIP2/CLOSE, owner decisions 2026-12-10) are NOT an offer
+// or a code, and this pause does not apply to them: a tier is set on the
+// customer by an administrator only (never typed or claimed by the customer),
+// read from their row on the server for every quote (pricing/tier-quote.ts),
+// and already has the combination rule the pause waits for — it never stacks
+// with the NHS/student price (lib/customer-tier.ts tierDiscountPercentFor).
 
 export const PRICE_TYPES = ['STANDARD', 'NHS'] as const;
 export type PriceType = (typeof PRICE_TYPES)[number];

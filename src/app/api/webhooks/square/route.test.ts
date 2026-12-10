@@ -366,13 +366,58 @@ at('a refund of a payment that is not one of our deposits (an in-salon refund) i
   assert.ok(!h.calls.slice(reads).some((call) => call.model === 'paymentRefund' && call.method === 'findUnique'), 'no daily look-up of it');
 });
 
-at('a refund of one of our deposits that no refund row matches (made in the Square Dashboard) stays open and listed', async () => {
-  const h = harness({ appointments: [booking('a', 'CANCELLED')], attempts: [attempt({ id: 'a', appointmentId: 'a', status: 'CAPTURED' })] });
-  assert.equal((await h.post(refundEvent('evt-dashboard', 'refund.created', { id: 'r-dashboard', status: 'PENDING', paymentId: 'pay-a' }))).status, 200);
-  assert.equal(h.event('evt-dashboard')?.processedAt, null, 'ours, but nothing here asked for it: staff look');
+// Plan §7b: a FULL refund made in the Square Dashboard, of a deposit with no
+// other refund, is recorded (SQUARE_DASHBOARD) so the booking shows it
+// refunded; a part one, or one beside other refunds, stays for staff.
+at('a full refund of one of our deposits made in the Square Dashboard is recorded, once, and moves forward like any other', async () => {
+  const h = harness({
+    appointments: [booking('a', 'CONFIRMED'), booking('k', 'CANCELLED')],
+    attempts: [attempt({ id: 'a', appointmentId: 'a', status: 'CAPTURED' }), attempt({ id: 'k', appointmentId: 'k', status: 'KEPT' })],
+  });
+  const created = refundEvent('evt-dashboard', 'refund.created', { id: 'r-dashboard', status: 'PENDING', paymentId: 'pay-a' });
+  assert.equal((await h.post(created)).status, 200);
+  assert.ok(h.event('evt-dashboard')?.processedAt, 'settled: nothing for staff to look at');
+  assert.deepEqual(h.refunds('a').map(({ reason, status, amountPence, squareRefundId, requestedById }) => ({ reason, status, amountPence, squareRefundId, requestedById })),
+    [{ reason: 'SQUARE_DASHBOARD', status: 'PENDING', amountPence: 2000, squareRefundId: 'r-dashboard', requestedById: null }]);
+  assert.equal(h.attempt('a').status, 'CAPTURED');
+  assert.deepEqual(h.tables.audit.map((row) => [row.action, row.metadata.amountPence]), [['PAYMENT.DASHBOARD_REFUND_RECORDED', 2000]]);
+  // Square delivers again, then says it completed: still one row, now COMPLETED.
+  assert.equal((await h.post(created)).status, 200);
+  assert.equal((await h.post(refundEvent('evt-dashboard-2', 'refund.updated', { id: 'r-dashboard', status: 'COMPLETED', paymentId: 'pay-a' }))).status, 200);
+  assert.deepEqual(h.refunds('a').map((row) => row.status), ['COMPLETED']);
+  const { depositView } = await import('../../../lib/deposit-display');
+  assert.deepEqual(depositView({ ...h.attempt('a'), refunds: h.refunds('a') }), { state: 'REFUNDED', amountPence: 2000 }, 'the booking shows it refunded');
+
+  // A deposit staff had kept (a cancellation): no longer kept once refunded in full.
+  await h.post(refundEvent('evt-kept', 'refund.created', { id: 'r-kept', status: 'COMPLETED', paymentId: 'pay-k' }));
+  assert.deepEqual([h.attempt('k').status, h.refunds('k').map((row) => row.reason)], ['CAPTURED', ['SQUARE_DASHBOARD']]);
   const { collectPaymentAttention, pageWindows } = await import('../../../services/payment-attention');
   const later = minutes(3 * 60);
-  assert.deepEqual((await collectPaymentAttention(h.db as never, later, pageWindows(later))).notifications.map((row) => row.eventId), ['evt-dashboard']);
+  const attention = await collectPaymentAttention(h.db as never, later, pageWindows(later));
+  assert.deepEqual([attention.notifications, attention.attempts, attention.refunds], [[], [], []], 'nothing listed for staff');
+});
+
+at('a part refund, a refund beside other refunds, or a failed one made in the Square Dashboard stays open and listed for staff', async () => {
+  const h = harness({
+    appointments: [booking('a', 'CANCELLED'), booking('b', 'CONFIRMED'), booking('c', 'CONFIRMED'), booking('h', 'PENDING')],
+    attempts: [
+      attempt({ id: 'a', appointmentId: 'a', status: 'CAPTURED' }),
+      attempt({ id: 'b', appointmentId: 'b', status: 'CAPTURED' }),
+      attempt({ id: 'c', appointmentId: 'c', status: 'CAPTURED' }),
+      attempt({ id: 'h', appointmentId: 'h', status: 'AUTHORIZED' }),
+    ],
+    refunds: [refund({ id: 'rb', attemptId: 'b', status: 'COMPLETED', amountPence: 500, squareRefundId: 'sq-rb' })],
+  });
+  await h.post(refundEvent('evt-part', 'refund.created', { id: 'r-part', status: 'PENDING', paymentId: 'pay-a', amount: 1000 }));
+  await h.post(refundEvent('evt-beside', 'refund.created', { id: 'r-beside', status: 'PENDING', paymentId: 'pay-b' }));
+  await h.post(refundEvent('evt-failed', 'refund.updated', { id: 'r-failed', status: 'FAILED', paymentId: 'pay-c' }));
+  await h.post(refundEvent('evt-held', 'refund.created', { id: 'r-held', status: 'PENDING', paymentId: 'pay-h' }));
+  for (const id of ['evt-part', 'evt-beside', 'evt-failed', 'evt-held']) assert.equal(h.event(id)?.processedAt, null, `${id}: ours, but in doubt: staff look`);
+  assert.deepEqual([h.refunds('a'), h.refunds('b').length, h.refunds('c'), h.refunds('h')], [[], 1, [], []], 'nothing recorded');
+  const { collectPaymentAttention, pageWindows } = await import('../../../services/payment-attention');
+  const later = minutes(3 * 60);
+  assert.deepEqual((await collectPaymentAttention(h.db as never, later, pageWindows(later))).notifications.map((row) => row.eventId).sort(),
+    ['evt-beside', 'evt-failed', 'evt-held', 'evt-part']);
 });
 
 // Review W-C: retries stop after 7 days (UNRESOLVED), but Square's own word on

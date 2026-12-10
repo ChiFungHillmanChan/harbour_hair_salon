@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { getT } from '@/i18n/server';
+import { SHOW_MARKETPLACE_BOOKING_LINKS } from './marketplace-buttons';
 
 /**
  * Honest credibility strip shown directly under the hero. Unlike SocialProofBar
@@ -63,9 +64,9 @@ export async function TrustBar({
           ))}
         </ul>
 
-        {(treatwellUrl || googleBusinessUrl) && (
+        {((SHOW_MARKETPLACE_BOOKING_LINKS && treatwellUrl) || googleBusinessUrl) && (
           <div className="mt-2 flex flex-wrap items-center justify-center gap-x-4 text-xs sm:mt-4 sm:gap-x-6 sm:text-[11px] sm:uppercase sm:tracking-[0.18em]">
-            {treatwellUrl && (
+            {SHOW_MARKETPLACE_BOOKING_LINKS && treatwellUrl && (
               <a
                 href={treatwellUrl}
                 target="_blank"

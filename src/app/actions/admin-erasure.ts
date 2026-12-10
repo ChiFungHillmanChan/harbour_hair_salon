@@ -10,6 +10,7 @@ import { verifySession } from '@/app/lib/session';
 import { withinTimeout } from '@/app/lib/within-timeout';
 import { runSerializableWithRetry } from '@/app/services/booking-service';
 import { scheduleGoogleCalendarPush } from '@/app/services/stylist-ical-cache';
+import { purgeCustomerMediaObjects } from '@/app/services/treatment-media-purge';
 import { revalidateAllLocales } from '@/i18n/revalidate';
 import { getActionT } from '@/i18n/request';
 
@@ -17,6 +18,19 @@ export type EraseCustomerResult = { success: true; message: string } | { success
 
 type Refusal = 'NOT_FOUND' | 'ERASE_ADMIN' | 'ALREADY_ERASED' | 'CONFIRMATION_MISMATCH' | 'HAS_UPCOMING';
 type Outcome = { refused: Refusal; count?: number } | { erasedEmail: string; appointmentIds: string[] };
+type Tx = Parameters<Parameters<typeof runSerializableWithRetry>[0]>[0];
+
+/** Every reason to refuse, read inside a transaction; otherwise the address on the account. */
+async function refusalFor(tx: Tx, userId: string, confirmation: string, now: Date): Promise<{ refused: Refusal; count?: number } | { email: string }> {
+  const user = await tx.user.findUnique({ where: { id: userId }, select: { id: true, email: true, role: true } });
+  if (!user) return { refused: 'NOT_FOUND' };
+  if (user.role !== 'USER') return { refused: 'ERASE_ADMIN' };
+  if (isErasedEmail(user.email)) return { refused: 'ALREADY_ERASED' };
+  if (!erasureConfirmed(confirmation, user.email)) return { refused: 'CONFIRMATION_MISMATCH' };
+  const upcoming = await tx.appointment.count({ where: { userId, status: { in: ['PENDING', 'CONFIRMED'] }, date: { gt: now } } });
+  if (upcoming > 0) return { refused: 'HAS_UPCOMING', count: upcoming };
+  return { email: user.email };
+}
 
 /** The account changed between the read and the anonymising write. */
 class ErasureRaced extends Error {}
@@ -37,6 +51,9 @@ class ErasureRaced extends Error {}
  * (with the visit's date, service and stylist) can identify the person.
  * Their bookings' copies in the salon's Google Calendar are re-rendered with
  * the anonymised name (marked in the transaction, pushed after it).
+ * Treatment records, their photos and videos, the long-term notes and the
+ * photo consent go too (plan §4): the files are deleted from storage before
+ * the transaction, and if any is not, nothing is erased.
  *
  * Refused for administrators, for the acting admin, and while the customer has
  * an upcoming PENDING/CONFIRMED booking (staff cancel those first, so no
@@ -52,19 +69,41 @@ export async function eraseCustomerData(userId: string, confirmation: string): P
   if (typeof userId !== 'string' || !userId || typeof confirmation !== 'string' || !confirmation.trim()) return refuse('INVALID');
   if (userId === session.userId) return refuse('ERASE_SELF');
 
+  const now = new Date();
+  // Treatment photos and videos live in object storage, outside any database
+  // transaction: delete every file first, and only once the request would
+  // otherwise go ahead (so a refused or mistyped request deletes nothing).
+  // If storage does not confirm every file, nothing is erased and the admin
+  // tries again: a file is never left behind without its row (plan §4).
+  let purgedKeys: Set<string>;
+  try {
+    const check = await runSerializableWithRetry((tx) => refusalFor(tx, userId, confirmation, now));
+    if ('refused' in check) return refuse(check.refused, check.count === undefined ? undefined : { count: check.count });
+    const purge = await purgeCustomerMediaObjects(userId);
+    if (!purge.ok) {
+      const tm = await getActionT('customerRecords');
+      return { success: false, error: purge.reason === 'STORAGE_NOT_CONFIGURED' ? tm('erasure.storageMissing') : tm('erasure.mediaFailed', { failed: purge.failed, total: purge.total }) };
+    }
+    purgedKeys = new Set(purge.keys);
+  } catch (error) {
+    console.error('Customer erasure failed:', error instanceof Error ? error.name : 'unknown');
+    return refuse('FAILED');
+  }
+
   // bcrypt is slow: prepare the unusable replacement before the transaction.
   const unusablePassword = await hashPassword(randomBytes(32).toString('base64url'));
-  const now = new Date();
   let outcome: Outcome;
   try {
     outcome = await runSerializableWithRetry(async (tx): Promise<Outcome> => {
-      const user = await tx.user.findUnique({ where: { id: userId }, select: { id: true, email: true, role: true } });
-      if (!user) return { refused: 'NOT_FOUND' };
-      if (user.role !== 'USER') return { refused: 'ERASE_ADMIN' };
-      if (isErasedEmail(user.email)) return { refused: 'ALREADY_ERASED' };
-      if (!erasureConfirmed(confirmation, user.email)) return { refused: 'CONFIRMATION_MISMATCH' };
-      const upcoming = await tx.appointment.count({ where: { userId, status: { in: ['PENDING', 'CONFIRMED'] }, date: { gt: now } } });
-      if (upcoming > 0) return { refused: 'HAS_UPCOMING', count: upcoming };
+      const check = await refusalFor(tx, userId, confirmation, now);
+      if ('refused' in check) return check;
+      const user = { email: check.email };
+      // Treatment records and photos go: the files were deleted from storage
+      // above. A file added since then (its row unknown to that deletion)
+      // stops the erasure, so no stored file is ever left without its row.
+      const recordIds = (await tx.treatmentRecord.findMany({ where: { userId }, select: { id: true } })).map((row) => row.id);
+      const mediaKeys = recordIds.length ? (await tx.treatmentMedia.findMany({ where: { recordId: { in: recordIds } }, select: { storageKey: true } })).map((row) => row.storageKey) : [];
+      if (mediaKeys.some((key) => !purgedKeys.has(key))) throw new ErasureRaced();
 
       const anonymised = await tx.user.updateMany({
         where: { id: userId, role: 'USER', email: user.email },
@@ -82,6 +121,8 @@ export async function eraseCustomerData(userId: string, confirmation: string): P
           mfaRecoveryCodesJson: '[]',
           mfaPendingSecretEncrypted: null,
           mfaPendingExpiresAt: null,
+          customerNotes: null,
+          mediaConsentAt: null,
         },
       });
       if (anonymised.count !== 1) throw new ErasureRaced();
@@ -114,10 +155,12 @@ export async function eraseCustomerData(userId: string, confirmation: string): P
       }
       // Published reviews go with the account (privacy notice: kept while the account is open).
       const reviews = (await tx.review.deleteMany({ where: { userId } })).count;
+      // Their media rows go with the records (cascade); the files are already gone.
+      const treatmentRecords = recordIds.length ? (await tx.treatmentRecord.deleteMany({ where: { userId } })).count : 0;
       // Counts only: the audit trail must not become a copy of what was erased.
       await appendAuditEvent({
         actorUserId: session.userId, action: 'USER.ERASED', targetType: 'User', targetId: userId,
-        metadata: { appointments: appointmentIds.length, notifications, linkedAccounts: linkedAccounts.count, resetLinks: resetLinks.count, reviews },
+        metadata: { appointments: appointmentIds.length, notifications, linkedAccounts: linkedAccounts.count, resetLinks: resetLinks.count, reviews, treatmentRecords, mediaFiles: mediaKeys.length },
       }, tx);
       return { erasedEmail: user.email, appointmentIds };
     });

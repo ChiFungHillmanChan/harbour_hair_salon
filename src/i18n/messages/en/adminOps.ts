@@ -312,7 +312,9 @@ const adminOps = {
         REQUEST_RECEIVED: 'Booking request received',
         REQUEST_LAPSED: 'Booking request lapsed',
         LATE_CANCELLED: 'Late arrival — cancelled',
+        DEPOSIT_REFUNDED: 'Deposit refunded',
         SALON_ALERT: 'Salon alert',
+        SALON_REPLY_REMINDER: 'Reply reminder (salon)',
         CONFIRMATION: 'Confirmation',
         CANCELLATION: 'Cancellation',
         RESCHEDULE: 'Reschedule',
@@ -399,6 +401,8 @@ const adminOps = {
         STAFF_CANCELLED: 'Cancelled by the salon',
         SLOT_LOST: 'Time no longer available',
         LATE_CAPTURE: 'Taken after the booking closed',
+        STAFF_REFUND: 'Refunded by staff, booking kept',
+        SQUARE_DASHBOARD: 'Refunded in the Square Dashboard',
         REQUEST_LAPSED: 'Request not confirmed before its appointment ended',
       },
       age: {

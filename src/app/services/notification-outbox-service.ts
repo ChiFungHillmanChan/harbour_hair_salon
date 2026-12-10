@@ -6,14 +6,16 @@ import { isPlaceholderEmail } from '@/app/lib/walk-in-customer';
 import { isBookingBetaTester } from '@/app/lib/booking-beta';
 import { isRequestLapseNoticeTimely } from '@/app/lib/appointment-timing';
 import { isReminderWanted } from '@/app/lib/booking-constants';
+import { isRefundCountedAsReturned } from './appointment-bill';
 import { prepareAppointmentEmail, sendPreparedEmail, type AppointmentEmailKind, type AppointmentEmailOptions, type PreparedEmail } from './email-service';
 import { isRetiredCustomerEmailKind, isSalonEmailKind, RESCHEDULE_REQUEST_EMAIL_KINDS, type DepositOutcome, type EmailDeposit, type EmailPrice } from './email-content';
 import { recordedPrice } from './pricing/recorded-price';
+import { bookedTierDiscount, type EmailTierDiscount } from './email-tier';
 import { DEFAULT_LOCALE, isLocale, localeOrDefault, type Locale } from '@/i18n/config';
 
 type QueueDb = Pick<Prisma.TransactionClient, 'notificationDelivery' | 'appointment'> & Partial<Pick<Prisma.TransactionClient, 'contentTranslation' | 'siteSettings'>>;
 type NotificationAppointment = Pick<Appointment, 'id' | 'date' | 'priceAtBooking' | 'durationAtBooking' | 'notificationVersion' | 'notes'>
-  & Partial<Pick<Appointment, 'quoteJson' | 'notificationLocale' | 'serviceId' | 'consultationCreditPence'>> & {
+  & Partial<Pick<Appointment, 'quoteJson' | 'notificationLocale' | 'serviceId' | 'consultationCreditPence' | 'tierAtBooking' | 'tierDiscountPence'>> & {
   user: Pick<User, 'email' | 'name'> & Partial<Pick<User, 'phone'>>;
   stylist: Pick<Stylist, 'name'>;
   service: Pick<Service, 'name' | 'duration'> & Partial<Pick<Service, 'id' | 'price' | 'isConsultation' | 'isPatchTest'>>;
@@ -52,6 +54,8 @@ type SnapshotV3 = {
    */
   consultationCreditPence?: number | null;
   isConsultation?: boolean;
+  /** The customer tier discount frozen on the booking (email-tier.ts); absent before tiers. */
+  tierDiscount?: EmailTierDiscount | null;
 };
 type SnapshotV2 = Omit<SnapshotV3, 'schema' | 'deposit'> & { schema: 2 };
 type SnapshotV1 = { id: string; date: string; notes?: string | null; user: SnapshotV2['user']; stylist: SnapshotV2['stylist']; service: { name: string; price: number; duration: number } };
@@ -63,13 +67,16 @@ type NotificationPayload = {
   appointment?: SnapshotV1 | SnapshotV2 | SnapshotV3;
   /**
    * `wasConfirmed`: CANCELLATION only; `depositOutcome`: CANCELLATION and
-   * REQUEST_LAPSED; `holdExpired`: REQUEST_LAPSED only; `depositLocked`: RESCHEDULE and CANCELLATION — see
+   * REQUEST_LAPSED; `holdExpired`: REQUEST_LAPSED only; `depositLocked`: RESCHEDULE and CANCELLATION;
+   * `refundedPence` / `refundId`: DEPOSIT_REFUNDED only — see
    * AppointmentEmailOptions. Each is absent on mail queued before it existed,
    * which renders as it always did.
    */
   options?: {
     salonPhone?: string; oldDate?: string; requestedDate?: string; requestedAt?: string; wasConfirmed?: boolean;
-    depositOutcome?: DepositOutcome; holdExpired?: boolean; depositLocked?: boolean;
+    depositOutcome?: DepositOutcome; holdExpired?: boolean; depositLocked?: boolean; refundedPence?: number; refundId?: string;
+    /** REQUEST_LAPSED: closed at the salon's reply deadline. SALON_REPLY_REMINDER: that deadline (ISO). */
+    replyDeadline?: boolean; replyBy?: string;
   };
 };
 
@@ -155,8 +162,10 @@ export async function enqueueAppointmentNotification(
   if (forRequest && (!options.requestedAt || !options.requestedDate)) {
     throw new Error(`${kind} requires requestedDate and requestedAt`);
   }
+  if (kind === 'DEPOSIT_REFUNDED' && (!options.refundId || !options.refundedPence)) throw new Error('DEPOSIT_REFUNDED requires refundId and refundedPence');
   // A replaced request is a different event: key request mail by the request.
-  const eventKey = `appointment/${appointment.id}/${appointment.notificationVersion}/${kind}${forRequest ? `/${options.requestedAt!.toISOString()}` : ''}`;
+  // A deposit refund is keyed by its refund row: one email per refund.
+  const eventKey = `appointment/${appointment.id}/${appointment.notificationVersion}/${kind}${forRequest ? `/${options.requestedAt!.toISOString()}` : ''}${kind === 'DEPOSIT_REFUNDED' ? `/${options.refundId}` : ''}`;
   // Fast path avoids regenerating a date-relative subject for an existing event.
   const existing = await db.notificationDelivery.findUnique({ where: { eventKey }, select: { id: true } });
   if (existing) return existing;
@@ -175,6 +184,8 @@ export async function enqueueAppointmentNotification(
     // Recorded beside the price, never inside it: the booking's own amount stays the treatment's.
     consultationCreditPence: emailCredit(appointment),
     isConsultation: Boolean(appointment.service.isConsultation || appointment.service.isPatchTest),
+    // Beside the price, never inside it, like the credit: the booking's own amount stays the list price.
+    tierDiscount: bookedTierDiscount(appointment),
   };
   // Saving a booking/cancellation must not depend on email configuration or rendering.
   const payload: NotificationPayload = {
@@ -183,6 +194,8 @@ export async function enqueueAppointmentNotification(
       salonPhone: options.salonPhone, oldDate: options.oldDate?.toISOString(), requestedDate: options.requestedDate?.toISOString(),
       requestedAt: options.requestedAt?.toISOString(), wasConfirmed: options.wasConfirmed,
       depositOutcome: options.depositOutcome, holdExpired: options.holdExpired, depositLocked: options.depositLocked,
+      refundedPence: options.refundedPence, refundId: options.refundId,
+      replyDeadline: options.replyDeadline, replyBy: options.replyBy?.toISOString(),
     },
   };
   return db.notificationDelivery.upsert({
@@ -193,10 +206,20 @@ export async function enqueueAppointmentNotification(
   });
 }
 
-async function isCurrent(db: QueueDb, appointmentId: string | null, kind: string, payload: NotificationPayload, now: Date) {
+async function isCurrent(db: QueueDb & Partial<Pick<Prisma.TransactionClient, 'paymentRefund'>>, appointmentId: string | null, kind: string, payload: NotificationPayload, now: Date) {
   if (!appointmentId) return false;
   const current = await db.appointment.findUnique({ where: { id: appointmentId }, select: { date: true, status: true, notificationVersion: true, rescheduleRequestedAt: true, lateCancelledAt: true, review: { select: { id: true } } } });
-  if (!current || current.notificationVersion !== payload.version || current.date.toISOString() !== payload.date) return false;
+  if (!current) return false;
+  // Money went back whatever happened to the booking since (a move, a
+  // cancellation): true while that refund still counts as returned (plan §7b),
+  // never once Square failed it.
+  if (kind === 'DEPOSIT_REFUNDED') {
+    const refundId = payload.options?.refundId;
+    if (!refundId || !db.paymentRefund) return false;
+    const refund = await db.paymentRefund.findUnique({ where: { id: refundId }, select: { status: true, attempt: { select: { appointmentId: true } } } });
+    return refund !== null && refund.attempt.appointmentId === appointmentId && isRefundCountedAsReturned(refund.status);
+  }
+  if (current.notificationVersion !== payload.version || current.date.toISOString() !== payload.date) return false;
   const thisRequestOpen = Boolean(payload.options?.requestedAt) && current.rescheduleRequestedAt?.toISOString() === payload.options?.requestedAt;
   switch (kind) {
     case 'CANCELLATION': return current.status === 'CANCELLED';
@@ -210,6 +233,9 @@ async function isCurrent(db: QueueDb, appointmentId: string | null, kind: string
       && now.getTime() - current.date.getTime() <= 24 * 3_600_000;
     case 'REQUEST_RECEIVED':
     case 'SALON_ALERT': return current.status === 'PENDING' && current.date > now;
+    // Still unanswered and still answerable (pending-reply-deadline.ts).
+    case 'SALON_REPLY_REMINDER': return current.status === 'PENDING' && current.date > now
+      && Boolean(payload.options?.replyBy) && new Date(payload.options!.replyBy!) > now;
     case 'CONFIRMATION':
     case 'RESCHEDULE': return current.status === 'CONFIRMED' && current.date > now;
     // Only for a booking confirmed REMINDER_MIN_CONFIRMED_AHEAD_HOURS or more
@@ -302,7 +328,7 @@ export async function dispatchPendingNotifications(options: { db?: PrismaClient;
           row.kind as AppointmentEmailKind,
           { ...payload.appointment, date: new Date(payload.appointment.date) },
           // `sequence`: the version this event was queued at orders the customer's calendar file updates.
-          { ...payload.options, oldDate: payload.options?.oldDate ? new Date(payload.options.oldDate) : undefined, requestedDate: payload.options?.requestedDate ? new Date(payload.options.requestedDate) : undefined, now, sequence: payload.version },
+          { ...payload.options, oldDate: payload.options?.oldDate ? new Date(payload.options.oldDate) : undefined, requestedDate: payload.options?.requestedDate ? new Date(payload.options.requestedDate) : undefined, replyBy: payload.options?.replyBy ? new Date(payload.options.replyBy) : undefined, now, sequence: payload.version },
           // Schema-1 events have no language: English, as they were written.
           localeOrDefault(payload.locale),
         );

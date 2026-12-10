@@ -57,6 +57,7 @@ function fixture(options: { role?: string; conflicting?: boolean; existingUser?:
   const services: Record<string, Row> = {
     'service-1': serviceRow('service-1', 'Full Colour', 80, 60),
     'service-2': serviceRow('service-2', 'Dry Cut', 35, 30),
+    'service-consult': serviceRow('service-consult', 'Colour Consultation', 20, 30, { isConsultation: true }),
     // An unverified NHS option: kept for the bookings that already use it, closed to new ones.
     'service-retired': serviceRow('service-retired', 'Dry Cut (Student & NHS)', 30, 30, { priceType: 'NHS', isPublic: false, isBookable: false }),
   };
@@ -107,6 +108,8 @@ function fixture(options: { role?: string; conflicting?: boolean; existingUser?:
     availability: { findFirst: async () => ({ startTime: '09:00', endTime: '18:00' }) },
     googleDiaryEntry: { findMany: async () => [] },
     externalBusyBlock: { findMany: async () => [] },
+    // A service change retires the old service's bill line (admin-appointment-items.ts).
+    appointmentItem: { updateMany: async () => ({ count: 0 }) },
   };
 
   const db = {
@@ -485,4 +488,43 @@ test('placeholder addresses are recognisable and never shown back to an admin', 
   assert.equal(isPlaceholderEmail('ada@example.test'), false);
   assert.equal(displayableEmail('ada@example.test'), 'ada@example.test');
   assert.notEqual(placeholderEmailFor('abc-123'), placeholderEmailFor('def-456'), 'two walk-ins must not collide');
+});
+
+// Customer tiers (owner decisions 2026-12-10, Q1.5): a booking staff enter
+// takes the customer's tier discount automatically, read from their row in the
+// booking transaction; priceAtBooking stays the list price.
+test('an admin booking for a VIP customer records the tier discount automatically', async () => {
+  for (const [tier, percent, pence] of [['VIP1', 10, 800], ['VIP2', 20, 1600], ['CLOSE', 0, 0], ['NONE', 0, 0]] as const) {
+    const { actions, created } = fixture({ existingUser: { id: 'user-9', email: 'vip@example.test', name: 'Vera', role: 'USER', customerTier: tier } });
+    const result = await actions.createAppointmentByAdmin(newBooking({ customer: { kind: 'existing', userId: 'user-9' } }));
+    assert.equal(result.success, true, tier);
+    assert.equal(created[0].priceAtBooking, '80.00');
+    assert.deepEqual([created[0].tierAtBooking, created[0].tierDiscountPercent, created[0].tierDiscountPence], [tier, percent, pence], tier);
+    assert.equal(JSON.parse(created[0].quoteJson as string).tier.tier, tier);
+  }
+  // A new walk-in has no tier.
+  const { actions, created } = fixture();
+  await actions.createAppointmentByAdmin(newBooking());
+  assert.deepEqual([created[0].tierAtBooking, created[0].tierDiscountPercent, created[0].tierDiscountPence], ['NONE', 0, 0]);
+});
+
+test('an admin booking of a consultation for a close customer is free', async () => {
+  const { actions, created } = fixture({ existingUser: { id: 'user-9', email: 'close@example.test', name: 'Cleo', role: 'USER', customerTier: 'CLOSE' } });
+  const consultation = await actions.createAppointmentByAdmin(newBooking({ customer: { kind: 'existing', userId: 'user-9' }, serviceId: 'service-consult', expectedQuote: shownPrice('service-consult', 2000) }));
+  assert.equal(consultation.success, true);
+  assert.deepEqual([created[0].priceAtBooking, created[0].tierAtBooking, created[0].tierDiscountPercent, created[0].tierDiscountPence], ['20.00', 'CLOSE', 100, 2000]);
+});
+
+test('changing the service of a booking re-prices it at the tier it was booked at, never today\'s', async () => {
+  const f = fixture({ existingUser: { id: 'user-1', email: 'sarah@example.test', name: 'Sarah', role: 'USER', customerTier: 'NONE' } });
+  Object.assign(f.appointment, { tierAtBooking: 'VIP2', tierDiscountPercent: 20, tierDiscountPence: 1600 });
+  assert.equal((await f.actions.editAppointmentByAdmin(swapToDryCut(shownPrice('service-2', 3500)))).success, true);
+  // £35 at the booking's 20%: £7 off.
+  assert.deepEqual([f.updates[0].priceAtBooking, f.updates[0].tierAtBooking, f.updates[0].tierDiscountPercent, f.updates[0].tierDiscountPence], ['35.00', 'VIP2', 20, 700]);
+
+  // A booking made before tiers existed records none.
+  const legacy = fixture();
+  assert.equal((await legacy.actions.editAppointmentByAdmin(swapToDryCut(shownPrice('service-2', 3500)))).success, true);
+  assert.equal('tierAtBooking' in legacy.updates[0], false);
+  assert.equal('tierDiscountPence' in legacy.updates[0], false);
 });

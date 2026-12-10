@@ -137,7 +137,7 @@ function SignInFormInner() {
 
         <div className="text-center text-sm text-zinc-500">
           {t('signIn.noAccount')}{' '}
-          <Link href="/auth/register" className="font-semibold text-zinc-900 hover:text-zinc-700">
+          <Link href={redirectParam ? `/auth/register?redirect=${encodeURIComponent(redirectParam)}` : '/auth/register'} className="font-semibold text-zinc-900 hover:text-zinc-700">
             {t('signIn.register')}
           </Link>
         </div>

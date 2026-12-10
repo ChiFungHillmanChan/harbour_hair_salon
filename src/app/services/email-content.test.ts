@@ -363,7 +363,7 @@ const s3Wording = {
     paidInFull: 'Your £100.00 deposit covers the full price: there is nothing left to pay in the salon.',
     // Owner decision 2026-10-18: refunded in full only 48 hours or more ahead.
     change: 'Need to make a change? You can cancel, or request a new time, from My Bookings up to 24 hours before your appointment. If you cancel at least 48 hours before it, your deposit is refunded in full; after that, it is kept.',
-    refunding: ['£20.00 — being refunded', 'Your £20.00 deposit is being refunded. Most banks show refunds within 5–10 working days; some take up to 14.'],
+    refunding: ['£20.00 — being refunded', 'Your £20.00 deposit is being refunded. You should usually see the refund within 2–3 working days; depending on your bank it can take up to 7–10 working days.'],
     released: ['£20.00 hold released — nothing taken', 'The £20.00 hold on your card has been released — nothing was taken. Your bank may take a few days to remove it.'],
     kept: ['£20.00 kept', 'The £20.00 deposit is kept under our booking terms (a cancellation less than 48 hours before the appointment, or a missed appointment).'],
     holdExpired: /couldn’t confirm your booking request for .+ while the hold on your card was still valid/,
@@ -374,7 +374,7 @@ const s3Wording = {
     paidNoTotal: '你已繳付 £20.00 訂金；餘款於店內繳付，接受現金及信用卡。',
     paidInFull: '你已繳付的 £100.00 訂金已包括全部費用，到店時無須再付款。',
     change: '需要更改？你可於預約前 24 小時或之前，在「我的預約」取消或申請改期。如你在預約前最少 48 小時取消，訂金會全數退還；其後取消，訂金不予退還。',
-    refunding: ['£20.00——正在退款', '你的 £20.00 訂金正在退還。大部分銀行會於 5 至 10 個工作天內顯示退款，部分銀行或需長達 14 個工作天。'],
+    refunding: ['£20.00——正在退款', '你的 £20.00 訂金正在退還。你一般會在 2–3 個工作天內收到退款；視乎銀行，最長可能需要 7–10 個工作天。'],
     released: ['已解除 £20.00 預留款項——沒有扣款', '你信用卡上 £20.00 的預留款項已經解除——並沒有扣款。銀行或需數天才會更新紀錄。'],
     kept: ['£20.00——不予退還', '根據我們的預約條款（預約前不足 48 小時取消，或缺席預約），£20.00 訂金不予退還。'],
     holdExpired: /未能在你信用卡的預留款項仍然有效時確認你/,
@@ -436,6 +436,26 @@ test('mail queued before deposit outcomes existed renders exactly as it always d
     assert.deepEqual(appointmentEmailContent(kind, priced, 'en-GB', { depositOutcome: 'REFUNDING' }), appointmentEmailContent(kind, priced, 'en-GB'), kind);
   }
   assert.deepEqual(appointmentEmailContent('CONFIRMATION', { ...priced, deposit: null }, 'zh-HK'), appointmentEmailContent('CONFIRMATION', priced, 'zh-HK'));
+});
+
+// Plan §7b: staff refunded all or part of the deposit; the booking stands.
+test('DEPOSIT_REFUNDED names the amount refunded and when it should arrive, in the customer\'s language, with no calendar file', () => {
+  const en = appointmentEmailContent('DEPOSIT_REFUNDED', taken, 'en-GB', { refundedPence: 500, refundId: 'refund-1' });
+  assert.equal(en.subject, 'Your £5.00 deposit has been refunded — Harbour Hair Salon');
+  assert.equal(en.intro, 'We’ve refunded £5.00 of your deposit to the card you paid with.');
+  assert.deepEqual(en.details.at(-1), { label: 'Refunded', value: '£5.00' });
+  assert.deepEqual(en.footnotes, ['You should usually see the refund within 2–3 working days; depending on your bank it can take up to 7–10 working days.', 'This refund does not change your booking.']);
+  assert.match(en.cta?.href ?? '', /\/appointments$/);
+  const zh = appointmentEmailContent('DEPOSIT_REFUNDED', taken, 'zh-HK', { refundedPence: 2000, refundId: 'refund-1' });
+  assert.equal(zh.subject, '你的 £20.00 訂金已退還 — Harbour Hair Salon');
+  assert.ok(zh.footnotes.includes('你一般會在 2–3 個工作天內收到退款；視乎銀行，最長可能需要 7–10 個工作天。'));
+  assert.match(zh.cta?.href ?? '', /^.*\/zh-hk\/appointments$/);
+  assert.equal(isSalonEmailKind('DEPOSIT_REFUNDED'), false);
+  assert.equal(calendarMethodFor('DEPOSIT_REFUNDED'), null);
+  assert.equal(appointmentCalendarFile('DEPOSIT_REFUNDED', taken, 'en-GB', { sequence: 1 }), null);
+  // An old payload without the amount falls back to the deposit; none at all refuses.
+  assert.equal(appointmentEmailContent('DEPOSIT_REFUNDED', taken, 'en-GB').intro, 'We’ve refunded £20.00 of your deposit to the card you paid with.');
+  assert.throws(() => appointmentEmailContent('DEPOSIT_REFUNDED', { ...taken, deposit: null }, 'en-GB'), /refunded amount/);
 });
 
 test('LATE_CANCELLED says why, keeps the deposit wording, and removes the calendar entry', () => {
@@ -658,3 +678,64 @@ test('a move asked for less than 48 hours before the booking says its deposit st
   const plain = appointmentEmailContent('RESCHEDULE', moved, 'en-GB', { oldDate: requestedDate });
   assert.ok(!plain.footnotes.some((line) => /non-refundable/.test(line)), 'an ordinary move says nothing about the deposit');
 });
+
+// Reply deadline (owner decision 2026-12-10).
+for (const locale of ['en-GB', 'zh-HK'] as const) {
+  test(`a request lapsed at the reply deadline says the salon could not confirm in time and nothing was charged (${locale})`, () => {
+    const held = { ...appointment, deposit: { amountPence: 2000, status: 'AUTHORIZED' } };
+    const lapsed = appointmentEmailContent('REQUEST_LAPSED', held, locale, { depositOutcome: 'RELEASED', replyDeadline: true });
+    const t = translator(locale, 'emails');
+    assert.match(lapsed.intro, locale === 'en-GB' ? /couldn’t confirm .* in time.*Nothing was charged.*book again/ : /未能及時確認.*並沒有扣款.*再次預約/);
+    assert.equal(lapsed.footnotes[0], t('deposit.released', { amount: '£20.00' }), 'the released hold, as before');
+    assert.match(lapsed.cta!.href, /\/book$/);
+    // Without the flag the wording is unchanged.
+    assert.notEqual(appointmentEmailContent('REQUEST_LAPSED', held, locale, { depositOutcome: 'RELEASED' }).intro, lapsed.intro);
+  });
+
+  test(`the staff reply reminder names the deadline and goes to the salon (${locale})`, () => {
+    assert.equal(isSalonEmailKind('SALON_REPLY_REMINDER'), true);
+    const replyBy = new Date('2026-08-01T07:30:00.000Z'); // 08:30 London
+    const content = appointmentEmailContent('SALON_REPLY_REMINDER', appointment, locale, { replyBy });
+    assert.equal(content.greeting, null);
+    assert.match(content.subject, /08:30/);
+    const text = renderPlainText(content);
+    assert.match(text, /08:30/);
+    assert.ok(text.includes('07000 000000'), 'the customer’s phone, to call them');
+    assert.equal(content.details.at(-1)?.label, translator(locale, 'emails')('labels.replyBy'));
+    assert.match(content.cta!.href, /\/admin$/);
+    assert.equal(calendarMethodFor('SALON_REPLY_REMINDER'), null, 'no calendar file');
+    assert.throws(() => appointmentEmailContent('SALON_REPLY_REMINDER', appointment, locale), /reply deadline/);
+  });
+}
+
+// Customer tiers (owner decisions 2026-12-10): the booking's frozen discount is
+// a row beside the price, and what is left to pay is worked out after it.
+for (const locale of ['en-GB', 'zh-HK'] as const) {
+  const row = locale === 'en-GB' ? { label: 'VIP 1 discount', value: '−£10.00' } : { label: 'VIP 1 折扣', value: '−£10.00' };
+  const vip = { ...priced, price: { ...priced.price, amountPence: 10000 }, tierDiscount: { tier: 'VIP1', pence: 1000 } };
+
+  test(`the tier discount row is on the confirmation, request, reschedule, reminder and salon alert (${locale})`, () => {
+    for (const kind of ['CONFIRMATION', 'REQUEST_RECEIVED', 'REMINDER', 'SALON_ALERT'] as const) {
+      assert.ok(appointmentEmailContent(kind, vip, locale).details.some((detail) => detail.label === row.label && detail.value === row.value), kind);
+    }
+    assert.ok(appointmentEmailContent('RESCHEDULE', vip, locale, { oldDate: new Date('2026-08-01T09:30:00.000Z') }).details.some((detail) => detail.label === row.label));
+    // None before tiers, none for NONE or a zero discount.
+    for (const tierDiscount of [undefined, null, { tier: 'NONE', pence: 500 }, { tier: 'VIP1', pence: 0 }, { tier: 'BOGUS', pence: 500 }]) {
+      assert.ok(!appointmentEmailContent('CONFIRMATION', { ...vip, tierDiscount }, locale).details.some((detail) => detail.value.startsWith('−') && detail.label !== (locale === 'en-GB' ? 'Consultation credit' : '諮詢費抵扣')), JSON.stringify(tierDiscount));
+    }
+  });
+
+  test(`what is left to pay comes off the price after the tier discount (${locale})`, () => {
+    // £100 − £10 VIP − £18 deposit = £72.
+    const text = renderPlainText(appointmentEmailContent('CONFIRMATION', { ...vip, deposit: { amountPence: 1800, status: 'CAPTURED' } }, locale));
+    assert.match(text, /£72\.00/);
+    // With a consultation credit too: £100 − £10 − £15 = £75.
+    assert.match(renderPlainText(appointmentEmailContent('CONFIRMATION', { ...vip, consultationCreditPence: 1500 }, locale)), /£75\.00/);
+  });
+
+  test(`a close customer's free consultation promises no credit (${locale})`, () => {
+    const free = { ...priced, price: { ...priced.price, amountPence: 2000 }, isConsultation: true, tierDiscount: { tier: 'CLOSE', pence: 2000 } };
+    const notes = appointmentEmailContent('CONFIRMATION', free, locale).footnotes.join(' ');
+    assert.doesNotMatch(notes, /£20\.00/);
+  });
+}

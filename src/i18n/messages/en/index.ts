@@ -24,6 +24,11 @@ import adminContent from './adminContent';
 import adminOps from './adminOps';
 import adminStaff from './adminStaff';
 import kiosk from './kiosk';
+import tiers from './tiers';
+import billing from './billing';
+import customerRecords from './customerRecords';
+import depositRefund from './depositRefund';
+import bookingAccess from './bookingAccess';
 
 export const en = {
   common,
@@ -51,4 +56,9 @@ export const en = {
   adminOps,
   adminStaff,
   kiosk,
+  tiers,
+  billing,
+  customerRecords,
+  depositRefund,
+  bookingAccess,
 };

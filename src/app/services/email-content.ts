@@ -10,6 +10,7 @@ import type { PriceNature, PriceType, VatDisplay } from './pricing/policy';
 import { salonRelativeDay } from './salon-time';
 import { CONSULTATION_CREDIT_MONTHS, DEPOSIT_REFUND_NOTICE_HOURS, LATE_ARRIVAL_CANCEL_MINUTES } from '@/app/lib/booking-constants';
 import { appointmentCalendarEvent } from './appointment-calendar';
+import { priceAfterTier, tierRows, type EmailTierDiscount } from './email-tier';
 import { appointmentGoogleCalendarUrl, appointmentIcsFile, type IcsMethod, type IcsOrganizer } from '@/app/lib/calendar-links';
 
 /**
@@ -54,6 +55,11 @@ export type EmailAppointment = {
   consultationCreditPence?: number | null;
   /** The booked service is a consultation or patch test: its confirmation says its fee is credited. */
   isConsultation?: boolean;
+  /**
+   * The customer tier discount frozen on the booking (email-tier.ts), taken
+   * off what is left to pay. Absent on mail queued before tiers.
+   */
+  tierDiscount?: EmailTierDiscount | null;
 };
 
 /** Pre-quote callers and old queued events pass `service.price` as a number. */
@@ -73,11 +79,11 @@ export function toEmailAppointment(input: LegacyEmailAppointment | EmailAppointm
 
 export type AppointmentEmailKind = 'REQUEST_RECEIVED' | 'SALON_ALERT' | 'CONFIRMATION' | 'CANCELLATION' | 'RESCHEDULE' | 'REMINDER' | 'REVIEW_REQUEST'
   | 'RESCHEDULE_REQUEST_RECEIVED' | 'SALON_RESCHEDULE_ALERT' | 'RESCHEDULE_DECLINED' | 'RESCHEDULE_LAPSED' | 'REQUEST_LAPSED'
-  | 'LATE_CANCELLED';
+  | 'SALON_REPLY_REMINDER' | 'LATE_CANCELLED' | 'DEPOSIT_REFUNDED';
 
 /** Kinds addressed to the salon (its address and language), never the customer. */
 export function isSalonEmailKind(kind: AppointmentEmailKind): boolean {
-  return kind === 'SALON_ALERT' || kind === 'SALON_RESCHEDULE_ALERT';
+  return kind === 'SALON_ALERT' || kind === 'SALON_RESCHEDULE_ALERT' || kind === 'SALON_REPLY_REMINDER';
 }
 
 /** Kinds that belong to one reschedule request (keyed by its `requestedAt`). */
@@ -158,11 +164,26 @@ export type AppointmentEmailOptions = {
    */
   holdExpired?: boolean;
   /**
+   * REQUEST_LAPSED only: closed because staff did not answer within the
+   * salon's reply deadline (SiteSettings.pendingResponseHours, owner decision
+   * 2026-12-10) while the requested time was still ahead.
+   */
+  replyDeadline?: boolean;
+  /** SALON_REPLY_REMINDER only: when the request must be answered by (pending-reply-deadline.ts). */
+  replyBy?: Date;
+  /**
    * RESCHEDULE and CANCELLATION: the customer asked to move the booking less
    * than DEPOSIT_REFUND_NOTICE_HOURS before it, so its taken deposit stays kept
    * at the new time (Appointment.depositLockedAt), and a kept one says why.
    */
   depositLocked?: boolean;
+  /**
+   * DEPOSIT_REFUNDED only (plan §7b): the amount Square accepted to refund, in
+   * pence (all or part of the deposit), and our own refund row's id — it keys
+   * the email (one per refund) and dispatch checks the refund still counts.
+   */
+  refundedPence?: number;
+  refundId?: string;
 };
 
 /** "£20.00" in the email's language. */
@@ -229,6 +250,8 @@ function remainderText(price: Extract<EmailPrice, { known: true }>, depositPence
 function depositPaidNote(appointment: EmailAppointment, locale: Locale) {
   const pence = appointment.deposit?.status === 'CAPTURED' ? depositAmount(appointment.deposit) : null;
   if (pence === null) return null;
+  // What is left is worked out from the price after any tier discount.
+  if (appointment.price.known) appointment = { ...appointment, price: priceAfterTier(appointment.price, appointment.tierDiscount) };
   const t = translator(locale, 'emails');
   const deposit = money(pence, locale);
   const creditPence = creditAmount(appointment) ?? 0;
@@ -253,11 +276,13 @@ function depositPaidNote(appointment: EmailAppointment, locale: Locale) {
 function creditPaidNote(appointment: EmailAppointment, locale: Locale): string | null {
   const creditPence = creditAmount(appointment);
   if (creditPence === null || !appointment.price.known) return null;
+  // What is left is worked out from the price after any tier discount.
+  const price = priceAfterTier(appointment.price, appointment.tierDiscount);
   const t = translator(locale, 'emails');
   const credit = money(creditPence, locale);
-  return appointment.price.amountPence <= creditPence
+  return price.amountPence <= creditPence
     ? t('confirmation.creditCoversPrice', { credit })
-    : t('confirmation.creditToPay', { credit, remainder: remainderText(appointment.price, 0, creditPence, locale) });
+    : t('confirmation.creditToPay', { credit, remainder: remainderText(price, 0, creditPence, locale) });
 }
 
 /**
@@ -352,8 +377,10 @@ export function appointmentEmailContent(
       // what was paid and what is left to pay in the salon.
       const paid = depositPaidNote(appointment, locale);
       // A consultation or patch test says its own fee is credited against the treatment.
-      const consultationCredit = appointment.isConsultation && appointment.price.known && appointment.price.amountPence > 0
-        ? [t('confirmation.consultationCredit', { months: CONSULTATION_CREDIT_MONTHS, amount: money(appointment.price.amountPence, locale) })] : [];
+      // What the customer pays for it, after any tier discount: a close customer's free consultation credits nothing.
+      const paidForConsultation = appointment.price.known ? priceAfterTier(appointment.price, appointment.tierDiscount).amountPence : 0;
+      const consultationCredit = appointment.isConsultation && paidForConsultation > 0
+        ? [t('confirmation.consultationCredit', { months: CONSULTATION_CREDIT_MONTHS, amount: money(paidForConsultation, locale) })] : [];
       // A treatment with a credit recorded: what is left once it is off.
       const creditNote = paid ? null : creditPaidNote(appointment, locale);
       // A deposit or credit sentence already says how payment works: the change
@@ -370,6 +397,7 @@ export function appointmentEmailContent(
         eyebrow: t('confirmation.eyebrow'), title: t('confirmation.title'), intro: t('confirmation.intro'),
         details: [
           labels('service', service), labels('stylist', appointment.stylist.name), labels('date', date), labels('time', time), labels('duration', duration), labels('price', price),
+          ...tierRows(appointment.tierDiscount, locale),
           ...creditRows(appointment, locale),
           ...(paid ? [paid.row] : []),
         ],
@@ -392,6 +420,7 @@ export function appointmentEmailContent(
         eyebrow: t('request.eyebrow'), title: t('request.title'), intro: t('request.intro'),
         details: [
           labels('service', service), labels('stylist', appointment.stylist.name), labels('requestedDate', date), labels('requestedTime', time), labels('duration', duration), labels('price', price),
+          ...tierRows(appointment.tierDiscount, locale),
           ...(hold ? [labels('deposit', t('values.depositHeld', { amount: hold }))] : []),
         ],
         callout: options.salonPhone ? { title: t('request.calloutTitle'), body: t('request.calloutBody', { phone: options.salonPhone }) } : undefined,
@@ -410,7 +439,8 @@ export function appointmentEmailContent(
         subject: t('requestLapsed.subject'),
         preview: t('requestLapsed.preview', { service, date }),
         eyebrow: t('requestLapsed.eyebrow'), title: t('requestLapsed.title'),
-        intro: options.holdExpired ? t('requestLapsed.introHoldExpired', { date, time }) : t('requestLapsed.intro', { date, time }),
+        intro: options.replyDeadline ? t('requestLapsed.introNoReply', { date, time })
+          : options.holdExpired ? t('requestLapsed.introHoldExpired', { date, time }) : t('requestLapsed.intro', { date, time }),
         details: [labels('service', service), labels('stylist', appointment.stylist.name), labels('requestedDate', date), labels('requestedTime', time), ...(deposit ? [deposit.row] : [])],
         callout: options.salonPhone ? { title: t('rescheduleAnotherTime.calloutTitle'), body: t('rescheduleAnotherTime.calloutBody', { phone: options.salonPhone }) } : undefined,
         cta: { label: t('requestLapsed.cta'), href: url(locale, '/book') },
@@ -462,7 +492,7 @@ export function appointmentEmailContent(
         subject: t('reschedule.subject'),
         preview: t('reschedule.preview', { date }),
         eyebrow: t('reschedule.eyebrow'), title: t('reschedule.title'), intro: t('reschedule.intro', { previous }),
-        details: [labels('service', service), labels('stylist', appointment.stylist.name), labels('date', date), labels('time', time), labels('previousDate', previous), ...creditRows(appointment, locale)],
+        details: [labels('service', service), labels('stylist', appointment.stylist.name), labels('date', date), labels('time', time), labels('previousDate', previous), ...tierRows(appointment.tierDiscount, locale), ...creditRows(appointment, locale)],
         cta: { label: t('reschedule.cta'), href: url(locale, '/appointments') },
         links: calendarLinks(),
         footnotes: [...requestNote, t('reschedule.footnote'), ...(options.depositLocked ? [t('reschedule.depositKept', { hours: DEPOSIT_REFUND_NOTICE_HOURS })] : []), t('calendar.moved'), t('calendar.attached')],
@@ -477,11 +507,29 @@ export function appointmentEmailContent(
         eyebrow: t('reminder.eyebrow'),
         title: when === 'today' ? t('reminder.titleToday') : when === 'tomorrow' ? t('reminder.titleTomorrow') : t('reminder.titleSoon'),
         intro: t('reminder.intro'),
-        details: [labels('service', service), labels('stylist', appointment.stylist.name), labels('date', date), labels('time', time), labels('duration', duration), ...creditRows(appointment, locale)],
+        details: [labels('service', service), labels('stylist', appointment.stylist.name), labels('date', date), labels('time', time), labels('duration', duration), ...tierRows(appointment.tierDiscount, locale), ...creditRows(appointment, locale)],
         callout: { title: t('labels.whereToFind'), body: t('common.address') },
         cta: { label: t('reminder.cta'), href: url(locale, '/appointments') },
         links: calendarLinks(),
         footnotes: [lateArrival, ...eligibility, ...creditPaymentNote(appointment, locale), t('reminder.footnote'), t('calendar.attached')],
+      };
+    }
+    case 'DEPOSIT_REFUNDED': {
+      // Staff refunded all or part of the deposit and the booking stands
+      // (services/deposit-staff-refund.ts). Words: the depositRefund namespace.
+      const r = translator(locale, 'depositRefund');
+      const pence = typeof options.refundedPence === 'number' && Number.isSafeInteger(options.refundedPence) && options.refundedPence > 0
+        ? options.refundedPence : depositAmount(appointment.deposit);
+      if (pence === null) throw new Error('Deposit refund notification requires the refunded amount');
+      const amount = money(pence, locale);
+      return {
+        ...base,
+        subject: r('email.subject', { amount }),
+        preview: r('email.preview', { amount }),
+        eyebrow: r('email.eyebrow'), title: r('email.title'), intro: r('email.intro', { amount }),
+        details: [labels('service', service), labels('stylist', appointment.stylist.name), labels('date', date), labels('time', time), { label: r('email.refundedLabel'), value: amount }],
+        cta: { label: r('email.cta'), href: url(locale, '/appointments') },
+        footnotes: [r('timingCustomer'), r('email.footnote')],
       };
     }
     case 'REVIEW_REQUEST':
@@ -506,10 +554,34 @@ export function appointmentEmailContent(
         details: [
           labels('service', service), labels('date', date), labels('time', time), labels('stylist', appointment.stylist.name),
           labels('duration', duration), labels('price', price),
+          ...tierRows(appointment.tierDiscount, locale),
           { label: t('labels.customer'), value: customer },
           { label: t('labels.email'), value: appointment.user.email },
           { label: t('labels.phone'), value: appointment.user.phone || t('values.notProvided') },
           ...(appointment.notes ? [{ label: t('labels.notes'), value: appointment.notes }] : []),
+        ],
+        cta: { label: t('salonAlert.cta'), href: url(locale, '/admin') },
+        footnotes: [t('salonAlert.footnote')],
+        reference: t('common.referenceShort', { reference }),
+      };
+    }
+    case 'SALON_REPLY_REMINDER': {
+      // Halfway to a request's reply deadline, nobody has answered it
+      // (pending-reply-deadline.ts): staff mail, like the new-request alert.
+      if (!options.replyBy) throw new Error('Reply reminder requires the reply deadline');
+      const customer = name || t('values.nameNotGiven');
+      const replyBy = `${formatSalonLongDate(locale, options.replyBy)} ${formatSalonClock(locale, options.replyBy)}`;
+      return {
+        ...base,
+        greeting: null,
+        subject: t('salonReplyReminder.subject', { time: formatSalonClock(locale, options.replyBy) }),
+        preview: t('salonReplyReminder.preview', { customer, service, replyBy }),
+        eyebrow: t('salonReplyReminder.eyebrow'), title: t('salonReplyReminder.title'), intro: t('salonReplyReminder.intro', { replyBy }),
+        details: [
+          labels('service', service), labels('date', date), labels('time', time), labels('stylist', appointment.stylist.name),
+          { label: t('labels.customer'), value: customer },
+          { label: t('labels.phone'), value: appointment.user.phone || t('values.notProvided') },
+          { label: t('labels.replyBy'), value: replyBy },
         ],
         cta: { label: t('salonAlert.cta'), href: url(locale, '/admin') },
         footnotes: [t('salonAlert.footnote')],
@@ -566,7 +638,7 @@ export function appointmentEmailContent(
  * confirm page in the mail's language, where a button records the proof:
  * opening the link alone changes nothing, so mail scanners cannot confirm it.
  */
-export function emailVerificationContent(token: string, expiresInHours: number, locale: Locale): EmailContent {
+export function emailVerificationContent(token: string, expiresInHours: number, locale: Locale, code: { code: string; expiresInMinutes: number } | undefined = undefined): EmailContent {
   const t = translator(locale, 'emails');
   return {
     locale,
@@ -577,10 +649,16 @@ export function emailVerificationContent(token: string, expiresInHours: number, 
     title: t('emailVerification.title'),
     // Never the account name: whoever registered the address typed it, and this mail goes to that address.
     greeting: t('common.greetingNoName'),
-    intro: t('emailVerification.intro'),
+    intro: t(code ? 'emailVerification.introWithCode' : 'emailVerification.intro'),
     details: [],
+    // The 6-digit code for the booking page's panel (plan §5 A0), when one was issued.
+    ...(code ? { callout: { title: t('emailVerification.codeTitle'), body: code.code } } : {}),
     cta: { label: t('emailVerification.cta'), href: `${url(locale, '/auth/verify-email/confirm')}?token=${encodeURIComponent(token)}` },
-    footnotes: [t('emailVerification.expiry', { hours: expiresInHours }), t('emailVerification.ignore')],
+    footnotes: [
+      ...(code ? [t('emailVerification.codeExpiry', { minutes: code.expiresInMinutes })] : []),
+      t('emailVerification.expiry', { hours: expiresInHours }),
+      t('emailVerification.ignore'),
+    ],
     address: t('common.address'),
   };
 }

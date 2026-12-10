@@ -483,7 +483,7 @@ test('a deposit different from the one the page showed must be reviewed again (Q
     const answer = await f.actions.submitBooking(request({ expectedDepositPence }));
     assert.deepEqual(answer, {
       success: false, code: 'QUOTE_CHANGED', error: errorText('QUOTE_CHANGED'),
-      deposit: { amountPence: 10000, depositPence: 2000, remainderPence: 8000 },
+      deposit: { amountPence: 10000, tier: 'NONE', tierDiscountPence: 0, payablePence: 10000, depositPence: 2000, remainderPence: 8000 },
     });
     assert.deepEqual(f.attempts, []);
     assert.deepEqual(f.squareCalls.authorize, []);

@@ -35,6 +35,7 @@ const emails = {
     customer: 'Customer',
     email: 'Email',
     phone: 'Phone',
+    replyBy: 'Reply by',
     notes: 'Notes',
     location: 'Location',
     whereToFind: 'Where to find us',
@@ -103,12 +104,14 @@ const emails = {
     title: 'We couldn’t confirm your request in time.',
     intro: 'We’re sorry — we couldn’t confirm your booking request for {date} at {time} before that time came, so the request has now closed. Please call us or book another time.',
     introHoldExpired: 'We’re sorry — we couldn’t confirm your booking request for {date} at {time} while the hold on your card was still valid, so the request has now closed. Please call us or book another time.',
+    /** Staff did not answer within the salon's reply deadline (SiteSettings.pendingResponseHours, owner decision 2026-12-10). */
+    introNoReply: 'We’re sorry — the salon couldn’t confirm your booking request for {date} at {time} in time, so it has lapsed and that time is free again. Nothing was charged: any hold on your card has been released, and your bank usually clears it within a few days. You’re welcome to book again.',
     cta: 'Book another time',
     footnote: 'If you have already arranged a time with the salon, you can ignore this email.',
   },
   /** What became of a card deposit when its booking closed (cancellation and request-lapsed mail). */
   deposit: {
-    refunding: 'Your {amount} deposit is being refunded. Most banks show refunds within 5–10 working days; some take up to 14.',
+    refunding: 'Your {amount} deposit is being refunded. You should usually see the refund within 2–3 working days; depending on your bank it can take up to 7–10 working days.',
     released: 'The {amount} hold on your card has been released — nothing was taken. Your bank may take a few days to remove it.',
     /** {hours}: DEPOSIT_REFUND_NOTICE_HOURS — the booking terms' reasons for keeping a deposit. */
     kept: 'The {amount} deposit is kept under our booking terms (a cancellation less than {hours} hours before the appointment, or a missed appointment).',
@@ -181,6 +184,14 @@ const emails = {
     moved: 'If you saved the previous time in your calendar, please delete it and add the new time.',
     cancelled: 'If you added this appointment to your calendar, please delete it — opening the attached file (.ics) may do this for you.',
   },
+  /** Halfway to a request's reply deadline (services/pending-reply-deadline.ts). {replyBy}: date and time; {time}: time only. */
+  salonReplyReminder: {
+    subject: 'Reply needed: a booking request lapses at {time} — Harbour Hair Salon',
+    preview: '{customer} is still waiting for a reply about {service}. Reply by {replyBy}.',
+    eyebrow: 'Reply needed',
+    title: 'A booking request is waiting for your reply',
+    intro: 'Nobody has confirmed or declined this request yet. Please answer it by {replyBy}: after that it can no longer be confirmed online, it lapses automatically, the customer is emailed and their card hold is released.',
+  },
   salonAlert: {
     subject: 'New booking request — Harbour Hair Salon',
     preview: 'Action needed: {customer} requested {service} on {date} at {time}',
@@ -237,6 +248,10 @@ const emails = {
     title: 'Confirm your email address',
     intro: 'Thank you for creating a Harbour Hair Salon account. Please confirm that this is your email address so you can book appointments online.',
     cta: 'Confirm email address',
+    /** Since 2026-12-10 registration also sends a 6-digit code (plan §5 A0). */
+    introWithCode: 'Thank you for creating a Harbour Hair Salon account. Enter this code on the booking page, or press the button below. Either one confirms your email address and takes you back to your booking.',
+    codeTitle: 'Your confirmation code',
+    codeExpiry: 'The code expires in {minutes} minutes. A newer code replaces this one.',
     expiry: 'This link expires in {hours} hours.',
     ignore: 'If you did not create an account with us, you can ignore this email.',
   },

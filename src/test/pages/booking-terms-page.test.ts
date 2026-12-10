@@ -106,7 +106,7 @@ test('the page is served from the ISR cache, never rendered per request', () => 
 
 test('the periods the terms state are the ones the code enforces', async () => {
   const en = (await termsPage('en-GB')).text;
-  assert.ok(en.includes('Last updated: 18 October 2026'));
+  assert.ok(en.includes('Last updated: 10 December 2026'));
   assert.ok(en.includes(`at least ${MIN_BOOKING_NOTICE_MINUTES / 60} hours’ notice`));
   assert.ok(en.includes(`at least ${PATCH_TEST_MIN_LEAD_HOURS} hours before your colour appointment`));
   assert.ok(en.includes(`up to ${ONLINE_CANCEL_NOTICE_HOURS} hours before your appointment`));
@@ -118,7 +118,7 @@ test('the periods the terms state are the ones the code enforces', async () => {
   const zh = (await termsPage('zh-HK')).text;
   assert.ok(zh.includes(`最少提前 ${MIN_BOOKING_NOTICE_MINUTES / 60} 小時`));
   assert.ok(zh.includes(`如你在預約前最少 ${DEPOSIT_REFUND_NOTICE_HOURS} 小時取消，我們會全數退還訂金。`));
-  assert.ok(zh.includes('最後更新：2026年10月18日'));
+  assert.ok(zh.includes('最後更新：2026年12月10日'));
   assert.ok(zh.includes(`最少 ${PATCH_TEST_MIN_LEAD_HOURS} 小時前`));
   assert.ok(zh.includes('最長 7 日'));
   assert.ok(zh.includes(`如你在 ${CONSULTATION_CREDIT_MONTHS} 個月內進行療程，本店會在療程價錢中扣除一次。`));
@@ -151,8 +151,9 @@ test('the terms state the customer’s rights as the site applies them, and prom
   // No claim about cooling-off exemptions (owner's legal advice first), and no
   // partial keep: staff can only refund a whole deposit or keep all of it.
   assert.doesNotMatch(en, /\bcooling|\bexempt|\bhalf\b/i);
-  // An unconfirmed request does not go ahead; its hold goes when declined, after its time, or at expiry.
-  assert.ok(en.includes('A request we haven’t confirmed doesn’t go ahead, and its hold is released: when we decline it, once its appointment time has passed, or when the hold expires.'));
+  // An unconfirmed request does not go ahead; its hold goes when declined, at the reply deadline (2026-12-10), after its time, or at expiry.
+  assert.ok(en.includes('A request we haven’t confirmed doesn’t go ahead, and its hold is released: when we decline it, when we haven’t answered it within 24 hours of you sending it, once its appointment time has passed, or when the hold expires.'));
+  assert.ok(en.includes('We confirm or decline online requests within 24 hours of receiving them, nights and weekends included. If we can’t answer in time, your request lapses, we email you, and any hold on your card is released: you are not charged.'));
   assert.doesNotMatch(en, /lapses if we haven’t confirmed it before your appointment time/);
 
   const zh = (await termsPage('zh-HK')).text;
@@ -185,3 +186,33 @@ test('the footer links the booking terms next to the privacy policy', async () =
     assert.equal(text(anchors[terms]), translator(locale, 'common')('footer.bookingTerms'));
   }
 });
+
+// Owner decision 2026-12-10: the reply deadline is the salon's setting, read
+// from the day-cached settings (no extra query), the default when absent.
+test('the booking terms state the salon’s reply deadline from its settings, in both languages', async () => {
+  const load = (locale: Locale, settings: Record<string, unknown>) => loadServerModule<typeof import('../../app/[locale]/booking-terms/page')>('src/app/[locale]/booking-terms/page.tsx', {
+    '@/app/services/site-settings-service': { getSiteSettings: async () => settings },
+    '@/i18n/server': i18n(locale),
+    '@/i18n/link': link,
+  });
+  const en = text(render(await load('en-GB', { phone: '0', pendingResponseHours: 36 }).default()));
+  assert.ok(en.includes('within 36 hours of receiving them'));
+  assert.ok(en.includes('within 36 hours of you sending it'));
+  const zh = text(render(await load('zh-HK', { phone: '0', pendingResponseHours: 48 }).default()));
+  assert.ok(zh.includes('48 小時內（包括晚上及週末）確認或拒絕'));
+  assert.ok(zh.includes('本店未有在你提交申請後 48 小時內回覆時'));
+});
+
+// Customer tiers (owner decisions 2026-12-10): set by the salon only, not
+// transferable, how the discount works, never with NHS/student prices.
+for (const locale of ['en-GB', 'zh-HK'] as const) {
+  test(`the ${locale} booking terms explain customer tiers under their own anchor, after offers`, async () => {
+    const t = translator(locale, 'tiers');
+    const legal = translator(locale, 'legal');
+    const page = await termsPage(locale);
+    assert.ok(page.nodes.some((node) => node.type === 'section' && node.props.id === 'tiers'));
+    for (const key of ['set', 'vip', 'close', 'noCombine'] as const) assert.ok(page.text.includes(t(`terms.${key}`)), key);
+    assert.ok(page.text.indexOf(legal('bookingTerms.offers.title')) < page.text.indexOf(t('terms.title')));
+    assert.ok(page.text.indexOf(t('terms.title')) < page.text.indexOf(legal('bookingTerms.patchTests.title')));
+  });
+}

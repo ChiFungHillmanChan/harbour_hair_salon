@@ -27,6 +27,8 @@ const legal = {
       bookings: '<b>Bookings:</b> the service, stylist, date, time, price and status of each appointment, any change of time you ask for, and notes our staff add to help with your visit. We also record when you arrive for your appointment: if you are more than {minutes} minutes late without letting us know, your booking can be cancelled automatically, as our <terms>booking terms</terms> explain.',
       payments: '<b>Online deposits:</b> if your booking needs a deposit, its amount, whether it is held, taken, released or refunded, the dates, and the references Square gives the payment and any refund. Your card details go straight to Square: we never see or store your card number.',
       patchTests: '<b>Patch tests and consultations:</b> some colour services need a skin patch test first. We keep a record of your patch tests and consultations (when they took place, and which service a consultation was for) so that we can check whether a colour service is safe to book. If you tell us about an allergy or a reaction, we may note it on your booking.',
+      /** Plan §4, owner decision 2026-12-10: TreatmentRecord / TreatmentMedia, admin only. */
+      treatmentRecords: '<b>Treatment records, photos and videos:</b> after your visit our staff may note what was done (for example a colour formula) and anything we should remember for next time. With your consent, they may also take photos or short videos of your hair to keep with that record. Only our staff can see them; they are never published or shown to you or anyone else on this website.',
       staffBookings: '<b>Bookings made with our staff:</b> if you book by phone, WhatsApp or in the salon, we record your name and, if you give them, your phone number and email address.',
       /** The customer emails the code sends (email-content.ts; RETIRED_CUSTOMER_EMAIL_KINDS are not sent, owner decision 2026-10-18). */
       emails: '<b>Emails we send you:</b> booking confirmations, reminders, changes of time, cancellations, and replies when we cannot confirm a request or a change of time, and whether each one was delivered.',
@@ -43,6 +45,7 @@ const legal = {
       service: '<b>To run your account and your bookings:</b> creating your account, taking and managing appointments and reschedule requests, and sending the emails that go with them. Basis: contract (we need it to provide the service you ask for).',
       payments: '<b>To take, release and refund deposits:</b> holding the deposit when you send a request, taking it when we confirm your booking, and releasing or refunding it under our <terms>booking terms</terms>. Basis: contract. Keeping the payment records for our accounts is a legal obligation.',
       safety: '<b>To check that a colour service is safe for you:</b> patch-test records, and any allergy or reaction you tell us about. Basis: contract; for health information, your explicit consent, which you can withdraw at any time.',
+      treatmentRecords: '<b>To keep a record of your treatments:</b> so that we can repeat or adjust a colour or style next time. Basis: legitimate interests (giving you a consistent service). Photos and videos: your consent, which you can withdraw at any time; we then take no more and delete the ones we hold unless you ask us to keep them.',
       reviewsPublished: '<b>To publish your review:</b> on this website after we have checked it, with your name as it appears on your account, the service and the stylist. Basis: consent. You choose to submit it, and you can ask us to remove it at any time.',
       marketing: '<b>To send marketing emails:</b> only if you subscribed. Basis: consent, which you can withdraw at any time with the link in any marketing email or on <unsubscribe>our unsubscribe page</unsubscribe>.',
       security: '<b>To keep the website and your account secure:</b> limiting repeated attempts, confirming email addresses and keeping a record of account events. Basis: legitimate interests (protecting our customers and our systems).',
@@ -54,6 +57,7 @@ const legal = {
       intro: 'We do not sell your personal information. We share it only with these service providers. Unless we say otherwise below, they handle it on our behalf and under our instructions:',
       vercel: '<b>Vercel:</b> hosts this website; the parts that handle your details run on its servers in London.',
       neon: '<b>Neon:</b> our database, stored in London.',
+      cloudflare: '<b>Cloudflare:</b> stores treatment photos and videos in a private storage space in the European Union (R2). They are never public: only our staff can open them, through links that stop working after 5 minutes.',
       resend: '<b>Resend:</b> sends our emails and holds our marketing mailing list.',
       upstash: '<b>Upstash:</b> stores the short-lived records that limit repeated attempts.',
       square: '<b>Square:</b> takes our deposit payments. Your card details go from your browser straight to Square, which also receives the name and email address on your account so that the payment can be verified. Square handles card payments and its fraud checks as an independent controller, under its own privacy notice — not on our behalf.',
@@ -64,12 +68,13 @@ const legal = {
     },
     transfers: {
       title: 'International transfers',
-      body: 'This website runs, and our database is stored, in London. Some of our providers are US companies or part of US groups (Vercel, Neon, Resend, Upstash, Google and Square), so some of your information may be handled in the United States. Where it is, it is protected by the safeguards UK law requires, such as the UK Extension to the EU–US Data Privacy Framework, or the UK International Data Transfer Agreement or Addendum.',
+      body: 'This website runs, and our database is stored, in London. Some of our providers are US companies or part of US groups (Vercel, Neon, Resend, Upstash, Google, Square and Cloudflare), so some of your information may be handled in the United States. Where it is, it is protected by the safeguards UK law requires, such as the UK Extension to the EU–US Data Privacy Framework, or the UK International Data Transfer Agreement or Addendum.',
     },
     retention: {
       title: 'How long we keep it',
       account: '<b>Your account:</b> while it is open, until you ask us to delete it.',
       bookings: '<b>Booking records</b>, including patch-test and consultation records: up to 6 years after the appointment, for our accounts and in case of legal claims.',
+      treatmentRecords: '<b>Treatment records, photos and videos:</b> up to 2 years after your last visit, then deleted automatically. If you ask us to delete your account, or to delete them sooner, we delete them straight away.',
       payments: '<b>Payment records</b> (deposit amounts, status, dates and Square’s references): up to 6 years after the payment, for our accounts. If you ask us to delete your account, we keep them, but they are no longer linked to your name.',
       security: '<b>The record of account events:</b> up to 6 years, like booking records.',
       reviews: '<b>Reviews:</b> while your account is open, unless you ask us to remove one sooner.',
@@ -137,6 +142,8 @@ const legal = {
     requests: {
       title: 'How online booking works',
       request: 'When you book on this website, you send us a request. Your appointment is booked once we confirm it, and we email you when we do.',
+      /** {hours}: SiteSettings.pendingResponseHours (owner decision 2026-12-10). */
+      replyWithin: 'We confirm or decline online requests within {hours} hours of receiving them, nights and weekends included. If we can’t answer in time, your request lapses, we email you, and any hold on your card is released: you are not charged.',
       /** {count}: MIN_BOOKING_NOTICE_MINUTES in hours. */
       notice: {
         one: 'Online requests need at least {count} hour’s notice, so that we have time to confirm them. For an earlier time, please call us.',
@@ -154,7 +161,8 @@ const legal = {
     notConfirmed: {
       title: 'If we can’t confirm your request',
       released: 'If we decline your request, or don’t confirm it in time, we release the hold and you are not charged.',
-      inTime: 'A request we haven’t confirmed doesn’t go ahead, and its hold is released: when we decline it, once its appointment time has passed, or when the hold expires. A hold lasts up to 7 days from when you send your request.',
+      /** {hours}: SiteSettings.pendingResponseHours (owner decision 2026-12-10). */
+      inTime: 'A request we haven’t confirmed doesn’t go ahead, and its hold is released: when we decline it, when we haven’t answered it within {hours} hours of you sending it, once its appointment time has passed, or when the hold expires. A hold lasts up to 7 days from when you send your request.',
       bank: 'Your bank may take a few days to remove a released hold from your account.',
     },
     cancelling: {
@@ -181,7 +189,7 @@ const legal = {
     },
     refunds: {
       title: 'Refunds',
-      body: 'Refunds go back to the card you paid with. Most banks show them within 5–10 working days; some take up to 14.',
+      body: 'Refunds go back to the card you paid with. You should usually see the refund within 2–3 working days; depending on your bank it can take up to 7–10 working days.',
     },
     changes: {
       title: 'Changing your appointment',

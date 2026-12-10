@@ -9,6 +9,8 @@ import { MobileNav } from './MobileNav';
 import { useT } from '@/i18n/client';
 import { LanguageSwitcher } from '@/i18n/LanguageSwitcher';
 import { splitLocalePath, stripLocale } from '@/i18n/paths';
+import { SESSION_CHANGED_EVENT } from '@/app/lib/session-change';
+import { SignInLink } from './SignInLink';
 
 /** Signed-in role, null when signed out, undefined before the first client read. */
 type HeaderRole = string | null | undefined;
@@ -32,6 +34,10 @@ export function HeaderClient({ hasOffers }: { hasOffers: boolean }) {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- syncs header with the cookie the server just set/cleared; same idiom as AdminSidebar
     setRole(parseSessionHint(document.cookie));
+    // Signing in inside the booking page does not navigate (plan §5 A0): it says so instead.
+    const reread = () => setRole(parseSessionHint(document.cookie));
+    window.addEventListener(SESSION_CHANGED_EVENT, reread);
+    return () => window.removeEventListener(SESSION_CHANGED_EVENT, reread);
   }, [pathname]);
 
   useEffect(() => {
@@ -116,7 +122,7 @@ export function HeaderClient({ hasOffers }: { hasOffers: boolean }) {
               </button>
             </>
           ) : (
-            <Link href="/auth/signin" className="hover:text-zinc-300 transition-colors duration-300">{t('nav.signIn')}</Link>
+            <SignInLink className="hover:text-zinc-300 transition-colors duration-300">{t('nav.signIn')}</SignInLink>
           )}
         </nav>
 

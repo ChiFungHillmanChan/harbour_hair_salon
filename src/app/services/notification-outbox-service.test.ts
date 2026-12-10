@@ -582,6 +582,74 @@ test('LATE_CANCELLED is held until notBefore, kept only while the late cancellat
   assert.equal(stale.sends, 0);
 });
 
+// Plan §7b: one email per refund row, sent while that refund still counts as
+// returned — whatever happened to the booking since — and never once it failed.
+test('DEPOSIT_REFUNDED is keyed by its refund, needs the amount, and is sent only while the refund counts as returned', async () => {
+  const queued: { eventKey: string; kind: string; payloadJson: string }[] = [];
+  const enqueueDb = {
+    notificationDelivery: {
+      findUnique: async ({ where }: { where: { eventKey: string } }) => (queued.some((row) => row.eventKey === where.eventKey) ? { id: 'existing' } : null),
+      upsert: async ({ create }: { create: (typeof queued)[number] }) => { queued.push(create); return { id: 'queued' }; },
+    },
+  };
+  const appointment = {
+    id: 'a', date: new Date('2026-09-12T12:00:00Z'), notificationVersion: 4, priceAtBooking: 100, durationAtBooking: 60, notes: null,
+    user: { name: 'Customer', email: 'customer@example.com' }, stylist: { name: 'Stylist' }, service: { name: 'Cut', duration: 60 },
+    paymentAttempt: { status: 'CAPTURED', amountPence: 2000 },
+  };
+  const enqueueService = loadServerModule<typeof import('./notification-outbox-service')>('src/app/services/notification-outbox-service.ts', { '@/app/lib/prisma': enqueueDb, './email-service': {} });
+  await enqueueService.enqueueAppointmentNotification(enqueueDb as never, 'DEPOSIT_REFUNDED', appointment as never, { refundId: 'refund-1', refundedPence: 500 });
+  await enqueueService.enqueueAppointmentNotification(enqueueDb as never, 'DEPOSIT_REFUNDED', appointment as never, { refundId: 'refund-1', refundedPence: 500 });
+  await enqueueService.enqueueAppointmentNotification(enqueueDb as never, 'DEPOSIT_REFUNDED', appointment as never, { refundId: 'refund-2', refundedPence: 1500 });
+  assert.deepEqual(queued.map((row) => row.eventKey), ['appointment/a/4/DEPOSIT_REFUNDED/refund-1', 'appointment/a/4/DEPOSIT_REFUNDED/refund-2'], 'one per refund, never twice');
+  assert.deepEqual(JSON.parse(queued[0].payloadJson).options, { refundedPence: 500, refundId: 'refund-1' });
+  await assert.rejects(enqueueService.enqueueAppointmentNotification(enqueueDb as never, 'DEPOSIT_REFUNDED', appointment as never, { refundedPence: 500 }), /requires refundId/);
+  await assert.rejects(enqueueService.enqueueAppointmentNotification(enqueueDb as never, 'DEPOSIT_REFUNDED', appointment as never, { refundId: 'refund-3' }), /requires refundId/);
+
+  const dispatch = async (refund: { status: string; attempt: { appointmentId: string } } | null, booking: Record<string, unknown> = {}) => {
+    const row = { id: 'job', eventKey: queued[0].eventKey, kind: 'DEPOSIT_REFUNDED', appointmentId: 'a', status: 'PENDING', attempts: 0, firstAttemptAt: null as Date | null, nextAttemptAt: new Date('2026-09-11T12:00:00Z'), createdAt: new Date('2026-09-11T12:00:00Z'), lockedAt: null as Date | null, lockToken: null as string | null, payloadJson: queued[0].payloadJson };
+    let sends = 0;
+    const db = {
+      notificationDelivery: {
+        findMany: async () => (row.status === 'PENDING' ? [row] : []),
+        findUnique: async () => ({ ...row }),
+        updateMany: async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
+          if (where.lockToken && where.lockToken !== row.lockToken) return { count: 0 };
+          const increment = data.attempts as { increment?: number } | undefined;
+          Object.assign(row, data, { attempts: row.attempts + (increment?.increment ?? 0) });
+          return { count: 1 };
+        },
+      },
+      appointment: {
+        findUnique: async () => ({ id: 'a', date: new Date('2026-09-12T12:00:00Z'), status: 'CONFIRMED', notificationVersion: 4, review: null, rescheduleRequestedAt: null, lateCancelledAt: null, user: { email: 'customer@example.com' }, ...booking }),
+        updateMany: async () => ({ count: 1 }),
+      },
+      paymentRefund: { findUnique: async () => refund },
+      $transaction: async (fn: (tx: unknown) => unknown) => fn(db),
+    };
+    const service = loadServerModule<typeof import('./notification-outbox-service')>('src/app/services/notification-outbox-service.ts', {
+      '@/app/lib/prisma': db,
+      './email-service': {
+        prepareAppointmentEmail: async () => ({ from: 'Salon <booking@example.com>', to: 'customer@example.com', subject: 'Refunded', html: '<p>Refunded</p>' }),
+        sendPreparedEmail: async () => { sends++; },
+      },
+    });
+    const result = await service.dispatchPendingNotifications({ db: db as never, now: new Date('2026-09-11T12:01:00Z') });
+    return { result, sends };
+  };
+  const ours = { appointmentId: 'a' };
+  for (const status of ['PENDING', 'COMPLETED', 'SETTLED_EXTERNALLY']) assert.equal((await dispatch({ status, attempt: ours })).sends, 1, status);
+  // Moved or cancelled since: the money still went back, so the customer still hears.
+  assert.equal((await dispatch({ status: 'COMPLETED', attempt: ours }, { status: 'CANCELLED', notificationVersion: 5, date: new Date('2026-09-20T12:00:00Z') })).sends, 1);
+  for (const status of ['FAILED', 'REJECTED', 'UNKNOWN']) assert.equal((await dispatch({ status, attempt: ours })).sends, 0, status);
+  assert.equal((await dispatch(null)).sends, 0, 'no such refund');
+  assert.equal((await dispatch({ status: 'COMPLETED', attempt: { appointmentId: 'other' } })).sends, 0, 'another booking\'s refund');
+
+  // Switched off: nothing is sent, the row stays queued.
+  process.env.NOTIFICATIONS_ENABLED = 'false';
+  assert.deepEqual((await dispatch({ status: 'COMPLETED', attempt: ours })), { result: { sent: 0, failed: 0, skipped: 0, deferred: 0 }, sends: 0 });
+});
+
 test('the recorded consultation credit and the consultation flag travel in the snapshot; an old payload without them still renders as before', async () => {
   const payloads: string[] = [];
   const db = {
@@ -731,4 +799,90 @@ test('an online request\'s first salon alert is written under the key the lapse 
   await service.enqueueAppointmentNotification(db as never, 'SALON_ALERT', { ...created, id: 'cm-pencil', notificationVersion: 1 } as never);
   assert.deepEqual(keys, [onlineRequestAlertKey('cm-online'), 'appointment/cm-pencil/1/SALON_ALERT']);
   assert.notEqual(keys[1], onlineRequestAlertKey('cm-pencil'));
+});
+
+// Reply deadline (owner decision 2026-12-10): the staff reminder carries its
+// deadline to the email, and goes only while the request can still be answered.
+test('a reply reminder reaches the email with its deadline, and is dropped once answered or past the deadline', async () => {
+  for (const [label, status, replyBy, expected] of [
+    ['still waiting', 'PENDING', '2026-09-11T20:00:00.000Z', 'SENT'],
+    ['answered', 'CONFIRMED', '2026-09-11T20:00:00.000Z', 'SKIPPED'],
+    ['deadline passed', 'PENDING', '2026-09-11T11:00:00.000Z', 'SKIPPED'],
+  ] as const) {
+    const f = fixture({ unprepared: true });
+    f.row.kind = 'SALON_REPLY_REMINDER';
+    f.row.eventKey = 'appointment/a/0/SALON_REPLY_REMINDER';
+    f.db.appointment.findUnique = async () => ({ id: 'a', status, date: new Date('2026-09-12T12:00:00Z'), notificationVersion: 0, review: null });
+    const payload = JSON.parse(f.row.payloadJson);
+    payload.options = { replyBy };
+    f.row.payloadJson = JSON.stringify(payload);
+    const prepared: { kind: string; options: { replyBy?: unknown } }[] = [];
+    const service = loadServerModule<typeof import('./notification-outbox-service')>('src/app/services/notification-outbox-service.ts', {
+      '@/app/lib/prisma': f.db,
+      './email-service': {
+        prepareAppointmentEmail: async (kind: string, _appointment: unknown, options: { replyBy?: unknown }) => {
+          prepared.push({ kind, options });
+          return { from: 'f', to: 'salon@example.com', subject: 's', html: 'h' };
+        },
+        sendPreparedEmail: async () => undefined,
+      },
+    });
+    await service.dispatchPendingNotifications({ db: f.db as never, now: f.now });
+    assert.equal(f.row.status, expected, label);
+    if (expected === 'SENT') {
+      assert.equal(prepared[0].kind, 'SALON_REPLY_REMINDER');
+      assert.ok(prepared[0].options.replyBy instanceof Date);
+      assert.equal((prepared[0].options.replyBy as Date).toISOString(), replyBy);
+    } else {
+      assert.equal(prepared.length, 0, label);
+    }
+  }
+});
+
+test('a reply reminder is a salon email and is queued with its deadline', async () => {
+  const payloads: string[] = [];
+  const db = {
+    notificationDelivery: {
+      findUnique: async () => null,
+      upsert: async ({ create }: { create: { payloadJson: string } }) => { payloads.push(create.payloadJson); return { id: 'n' }; },
+    },
+    appointment: {},
+    siteSettings: { findUnique: async () => ({ salonNotificationLocale: 'zh-HK' }) },
+  };
+  const service = loadServerModule<typeof import('./notification-outbox-service')>('src/app/services/notification-outbox-service.ts', { '@/app/lib/prisma': db });
+  await service.enqueueAppointmentNotification(db as never, 'SALON_REPLY_REMINDER', {
+    id: 'a', date: new Date('2026-09-12T12:00:00Z'), priceAtBooking: null, durationAtBooking: 60, notificationVersion: 0, notes: null,
+    // A walk-in placeholder address still alerts the salon; this is the salon's mail.
+    user: { email: 'walk-in@walk-in.invalid', name: 'Amy' }, stylist: { name: 'Ivan' }, service: { name: 'Cut', duration: 60 },
+  }, { replyBy: new Date('2026-09-11T20:00:00Z') });
+  const payload = JSON.parse(payloads[0]);
+  assert.equal(payload.locale, 'zh-HK', 'the salon’s notification language');
+  assert.equal(payload.options.replyBy, '2026-09-11T20:00:00.000Z');
+});
+
+test('the booking\'s frozen tier discount travels in the snapshot; NONE, zero or a booking before tiers carry none', async () => {
+  const payloads: string[] = [];
+  const db = {
+    notificationDelivery: {
+      findUnique: async () => null,
+      upsert: async ({ create }: { create: { payloadJson: string } }) => { payloads.push(create.payloadJson); return { id: `queued-${payloads.length}` }; },
+    },
+  };
+  const service = loadServerModule<typeof import('./notification-outbox-service')>('src/app/services/notification-outbox-service.ts', {
+    '@/app/lib/prisma': db, './email-service': {},
+  });
+  const appointment = {
+    id: 'a', date: new Date('2099-09-12T12:00:00Z'), notificationVersion: 0, priceAtBooking: 100, durationAtBooking: 60, notes: null,
+    user: { name: 'Customer', email: 'customer@example.com' }, stylist: { name: 'Stylist' }, service: { name: 'Cut', duration: 60 },
+  };
+  const cases = [
+    { tierAtBooking: 'VIP2', tierDiscountPence: 2000 },
+    { tierAtBooking: 'NONE', tierDiscountPence: 0 },
+    { tierAtBooking: 'CLOSE', tierDiscountPence: 0 },
+    {},
+  ];
+  for (const [index, tier] of cases.entries()) {
+    await service.enqueueAppointmentNotification(db as never, 'CONFIRMATION', { ...appointment, id: `t${index}`, ...tier } as never);
+  }
+  assert.deepEqual(payloads.map((payload) => JSON.parse(payload).appointment.tierDiscount), [{ tier: 'VIP2', pence: 2000 }, null, null, null]);
 });

@@ -9,13 +9,13 @@ import { rich } from '@/i18n/rich';
 import { LATE_ARRIVAL_CANCEL_MINUTES } from '@/app/lib/booking-constants';
 
 /** Change this, and the wording in the `legal.privacy` dictionary, together. */
-const LAST_UPDATED = '2026-11-15';
+const LAST_UPDATED = '2026-12-10';
 
 // Each list's items, in the order the page shows them (keys of legal.privacy.*).
-const COLLECTED = ['account', 'google', 'bookings', 'payments', 'patchTests', 'staffBookings', 'emails', 'reviews', 'marketing', 'security', 'visits', 'tryColour'] as const;
-const USES = ['service', 'payments', 'safety', 'reviewsPublished', 'marketing', 'security', 'improvement', 'records'] as const;
-const PROVIDERS = ['vercel', 'neon', 'resend', 'upstash', 'square', 'google', 'marketplaces'] as const;
-const RETENTION = ['account', 'bookings', 'payments', 'security', 'reviews', 'emails', 'googleCalendar', 'googleDiary', 'rateLimits', 'links', 'marketing'] as const;
+const COLLECTED = ['account', 'google', 'bookings', 'payments', 'patchTests', 'treatmentRecords', 'staffBookings', 'emails', 'reviews', 'marketing', 'security', 'visits', 'tryColour'] as const;
+const USES = ['service', 'payments', 'safety', 'treatmentRecords', 'reviewsPublished', 'marketing', 'security', 'improvement', 'records'] as const;
+const PROVIDERS = ['vercel', 'neon', 'cloudflare', 'resend', 'upstash', 'square', 'google', 'marketplaces'] as const;
+const RETENTION = ['account', 'bookings', 'treatmentRecords', 'payments', 'security', 'reviews', 'emails', 'googleCalendar', 'googleDiary', 'rateLimits', 'links', 'marketing'] as const;
 const RIGHTS = ['access', 'rectification', 'erasure', 'restriction', 'objection', 'portability', 'consent'] as const;
 const COOKIES = ['session', 'sessionHint', 'loginDevice', 'googleState', 'locale'] as const;
 
@@ -49,6 +49,8 @@ function List({ items }: { items: ReactNode[] }) {
 
 export default async function PrivacyPage() {
   const [settings, locale, t] = await Promise.all([getSiteSettings(), getLocale(), getT('legal')]);
+  // Customer tiers (owner decisions 2026-12-10): their own namespace.
+  const tt = await getT('tiers');
   const phone = settings.phone.trim() || '07831 830898';
   const linkClass = 'text-zinc-900 underline';
   const text = (message: string) => rich(message, {
@@ -88,6 +90,7 @@ export default async function PrivacyPage() {
         <Section id="use" title={t('privacy.use.title')}>
           <p>{t('privacy.use.intro')}</p>
           <List items={USES.map((key) => text(t(`privacy.use.${key}`)))} />
+          <p>{text(tt('privacy.use'))}</p>
         </Section>
 
         <Section id="share" title={t('privacy.share.title')}>

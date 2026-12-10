@@ -21,7 +21,11 @@ export const SANDBOX_SQUARE_ENV = {
   SQUARE_WEBHOOK_NOTIFICATION_URL: 'https://example.test/api/webhooks/square',
 };
 
-type Row = { id: string; userId: string; serviceId: string; stylistId: string; date: Date; status: string; durationAtBooking: number; notificationVersion: number };
+type Row = {
+  id: string; userId: string; serviceId: string; stylistId: string; date: Date; status: string; durationAtBooking: number; notificationVersion: number;
+  // What the booking froze (written by appointmentPriceFields).
+  priceAtBooking?: string; quoteJson?: string; tierAtBooking?: string; tierDiscountPercent?: number; tierDiscountPence?: number;
+};
 type Where = { userId?: string; serviceId?: string; date?: Date | { gt?: Date; gte?: Date; lt?: Date; lte?: Date }; stylistId?: string | { in: string[] }; status?: { in?: string[]; not?: string } };
 
 /** A PaymentAttempt row as the fake database keeps it. */
@@ -93,12 +97,17 @@ export function bookingFixture(options: {
   revokedSession?: boolean;
   /** The phone saved on the customer's account (default a valid one; null = none saved). */
   savedPhone?: string | null;
+  /** The signed-in customer's tier (User.customerTier; default NONE). `setCustomerTier` changes it later. */
+  customerTier?: string;
 } = {}) {
   /** The signed-in customer and their address; `asCustomer` switches them (every account is verified). */
   let customerId = 'user-1';
   let clientIp = options.clientIp ?? '203.0.113.7';
   // submitBooking needs a contact phone (lib/phone.ts): the account's, or one it saves.
   let savedPhone = options.savedPhone === undefined ? '07700 900123' : options.savedPhone;
+  let customerTier = options.customerTier ?? 'NONE';
+  /** How many times the customer's tier was read (pricing/tier-quote.ts). */
+  const tierReads = { count: 0 };
   /** Each phone submitBooking saved, and how many bookings existed when it did. */
   const phoneWrites: { phone: unknown; bookingsBefore: number }[] = [];
   // The real decline limiters, in memory (no Redis): they persist across this fixture's requests.
@@ -203,7 +212,13 @@ export function bookingFixture(options: {
     googleDiaryEntry: { findMany: async () => [] },
     externalBusyBlock: { findMany: async () => [] },
     user: {
-      findUnique: async () => ({ emailVerifiedAt: new Date(), oauthAccounts: [], phone: savedPhone }),
+      findUnique: async (args?: { select?: Record<string, unknown> }) => {
+        if (args?.select && 'customerTier' in args.select) {
+          tierReads.count++;
+          return { customerTier };
+        }
+        return { emailVerifiedAt: new Date(), oauthAccounts: [], phone: savedPhone };
+      },
       update: async ({ data }: { data: Record<string, unknown> }) => {
         if ('phone' in data) {
           phoneWrites.push({ phone: data.phone, bookingsBefore: rows.length });
@@ -302,5 +317,5 @@ export function bookingFixture(options: {
     'next/server': { after: (callback: () => unknown) => callback() },
     'next/cache': { revalidatePath: () => undefined },
   });
-  return { service, actions, rows, attempts, notices, queuedDeposits, effects, squareCalls, phoneWrites, liveService, gateway, gateUserIds, asCustomer: (id: string, ip?: string) => { customerId = id; if (ip) clientIp = ip; } };
+  return { setCustomerTier: (tier: string) => { customerTier = tier; }, tierReads, service, actions, rows, attempts, notices, queuedDeposits, effects, squareCalls, phoneWrites, liveService, gateway, gateUserIds, asCustomer: (id: string, ip?: string) => { customerId = id; if (ip) clientIp = ip; } };
 }

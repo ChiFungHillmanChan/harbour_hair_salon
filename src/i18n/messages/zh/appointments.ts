@@ -64,7 +64,7 @@ const appointments: Localized<Messages['appointments']> = {
     HELD: '訂金：已在你的信用卡預留 {amount}，尚未扣款。只有在本店確認預約後才會扣款。',
     PROCESSING: '訂金：{amount}，付款確認中。',
     PAID: '已付訂金：{amount}。',
-    REFUND_PENDING: '訂金：{amount} 退款處理中。大部分銀行會於 5 至 10 個工作天內顯示退款，部分銀行或需長達 14 個工作天。',
+    REFUND_PENDING: '訂金：{amount} 退款處理中。你一般會在 2–3 個工作天內收到退款；視乎銀行，最長可能需要 7–10 個工作天。',
     REFUNDED: '訂金已退還：{amount}。',
     REFUND_FAILED: '訂金：我們未能自動退還 {amount}，請聯絡本店。',
     RELEASED: '訂金：你信用卡上 {amount} 的預留款項已經解除，並沒有扣款。',

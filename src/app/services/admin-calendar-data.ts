@@ -7,6 +7,7 @@ import { resolveAdminCalendarRange, type CalendarQuery } from './admin-calendar-
 import { resolveSalonDateTime } from './salon-time';
 import { getTreatwellSyncCoverage } from './integration-readiness';
 import { recordedPrice } from './pricing/recorded-price';
+import { billItemSelect, loadBill } from './appointment-bill-loader';
 import { toPence } from './pricing/money';
 import { isRescheduleRequestMoot } from '@/app/lib/reschedule-request';
 import type { BoardPrice } from '@/app/lib/board-price';
@@ -16,6 +17,10 @@ import type { DiaryKind } from './google-diary-classify';
 import { DEFAULT_LOCALE, type Locale } from '@/i18n/config';
 import { loadPublishedTranslations, overlay } from './content/translations';
 import type { ContentFields } from './content/fields';
+import { replyDeadline } from '@/app/lib/pending-reply';
+import { ONLINE_REQUEST_ALERT_SUFFIX } from './request-lapse-notice';
+import { readPendingResponseHours } from './pending-reply-deadline';
+import { bookedTierDiscount } from '@/app/lib/booked-tier-discount';
 
 // The service's CURRENT price is deliberately not selected: an appointment
 // shows only the price recorded when it was booked (unknown when none was).
@@ -23,7 +28,7 @@ export const calendarAppointmentSelect = {
   id: true, date: true, status: true, stylistId: true, serviceId: true, updatedAt: true,
   durationAtBooking: true, priceAtBooking: true, quoteJson: true, notes: true,
   rescheduleRequestedDate: true, rescheduleRequestedAt: true, arrivedAt: true, depositLockedAt: true,
-  user: { select: { id: true, name: true, email: true, phone: true } },
+  user: { select: { id: true, name: true, email: true, phone: true, customerTier: true } },
   stylist: { select: { name: true, calendarColor: true, googleColorId: true } },
   service: { select: { name: true, duration: true, calendarColor: true } },
   // The card deposit's state (deposit-display.ts) and our own refund ids —
@@ -32,6 +37,10 @@ export const calendarAppointmentSelect = {
   // The consultation credit staff applied (consultation-credit.ts): the dialog shows it.
   consultationCreditPence: true,
   consultationCreditFrom: { select: { date: true } },
+  // Lines staff added to the bill (admin-appointment-items.ts): the board shows their total.
+  items: { where: { removedAt: null }, select: billItemSelect, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
+  // The customer tier discount frozen on the booking (owner decisions 2026-12-10).
+  tierAtBooking: true, tierDiscountPence: true,
 } satisfies Prisma.AppointmentSelect;
 
 type CalendarRow = Prisma.AppointmentGetPayload<{ select: typeof calendarAppointmentSelect }>;
@@ -41,6 +50,18 @@ function boardPrice(row: Pick<CalendarRow, 'priceAtBooking' | 'quoteJson'>): Boa
   if (!recorded.known) return { known: false };
   const { amountPence, priceType, vatDisplay, priceNature } = recorded;
   return { known: true, amountPence, priceType, vatDisplay, priceNature };
+}
+
+/** The lines' total (computeBill) once the bill has any; null leaves the recorded price. */
+// A row read without its lines (a caller with its own select) counts as none.
+function billPrice(row: Pick<CalendarRow, 'priceAtBooking' | 'quoteJson' | 'service'> & { items?: CalendarRow['items'] }): BoardPrice | null {
+  if (!row.items?.length) return null;
+  const bill = loadBill({ priceAtBooking: row.priceAtBooking, tierDiscountPercent: null, consultationCreditPence: null, service: row.service, items: row.items });
+  if (!bill.known) return { known: false };
+  const booked = boardPrice(row);
+  return booked.known
+    ? { ...booked, amountPence: bill.itemsTotalPence }
+    : { known: true, amountPence: bill.itemsTotalPence, priceType: null, vatDisplay: null, priceNature: null };
 }
 
 export function serializeCalendarAppointment(row: CalendarRow, includeContact = true) {
@@ -55,12 +76,16 @@ export function serializeCalendarAppointment(row: CalendarRow, includeContact = 
     // Moved at the customer's request made inside 48 hours: their cancellation keeps the deposit.
     depositLocked: row.depositLockedAt !== null,
     price: boardPrice(row),
+    // Once staff edited the bill, the board shows its lines' total, with the booked price's own notes.
+    billPrice: billPrice(row),
     deposit: adminDepositView(row.paymentAttempt),
     consultationCredit: row.consultationCreditPence !== null && row.consultationCreditFrom
       ? { amountPence: row.consultationCreditPence, consultationDate: row.consultationCreditFrom.date.toISOString() }
       : null,
+    tierDiscount: bookedTierDiscount(row),
     // Contact details only where a booking opens (day and week): staff call or email the customer from the dialog.
-    user: { id: row.user.id, name: row.user.name, email: includeContact ? row.user.email : null, phone: includeContact ? row.user.phone : null },
+    // The customer's tier today (TierBadge); what this booking was priced at is tierDiscount.
+    user: { id: row.user.id, name: row.user.name, email: includeContact ? row.user.email : null, phone: includeContact ? row.user.phone : null, tier: row.user.customerTier },
     stylist: row.stylist,
     service: row.service,
   };
@@ -93,7 +118,9 @@ function serializeDialogService({ price, offering, ...row }: DialogServiceRow, s
 export type CalendarDialogService = ReturnType<typeof serializeDialogService>;
 
 const pendingSelect = {
-  id: true, date: true, status: true,
+  id: true, date: true, status: true, createdAt: true,
+  // Its version-0 salon alert: a request the customer sent online, which has a reply deadline (2026-12-10).
+  notifications: { where: { eventKey: { endsWith: ONLINE_REQUEST_ALERT_SUFFIX } }, select: { id: true }, take: 1 },
   user: { select: { name: true } },
   stylist: { select: { name: true } },
   service: { select: { name: true } },
@@ -101,8 +128,10 @@ const pendingSelect = {
 } satisfies Prisma.AppointmentSelect;
 type PendingRow = Prisma.AppointmentGetPayload<{ select: typeof pendingSelect }>;
 
-function serializePending({ paymentAttempt, date, ...row }: PendingRow) {
-  return { ...row, date: date.toISOString(), deposit: depositView(paymentAttempt) };
+function serializePending({ paymentAttempt, date, createdAt, notifications, ...row }: PendingRow, replyHours: number | null) {
+  // When staff must answer by; null for a staff pencil-in (never lapses early) or an unreadable setting.
+  const replyBy = replyHours !== null && notifications.length > 0 ? replyDeadline({ createdAt, date }, replyHours).toISOString() : null;
+  return { ...row, date: date.toISOString(), deposit: depositView(paymentAttempt), replyBy };
 }
 export type PendingAppointment = ReturnType<typeof serializePending>;
 
@@ -142,10 +171,11 @@ export async function getAdminCalendarData(query: CalendarQuery & { pending?: st
   const cursor = dateCursor(query.pending);
   // The views whose bookings open the dialog, which shows the customer's phone and email.
   const contactView = view === 'day' || view === 'week';
+  const replyHoursRead = readPendingResponseHours(prisma);
   const [appointments, todayStats, syncCoverage, stylists, busyBlocks, diaryRows, pendingRows, pendingCount, monthCounts, services, rescheduleRows] = await Promise.all([
     view === 'year' ? Promise.resolve([]) : prisma.appointment.findMany({
       where: { date: range },
-      select: { ...calendarAppointmentSelect, user: { select: { id: true, name: true, email: contactView, phone: contactView } } },
+      select: { ...calendarAppointmentSelect, user: { select: { id: true, name: true, email: contactView, phone: contactView, customerTier: true } } },
       orderBy: [{ date: 'asc' }, { id: 'asc' }],
     }),
     prisma.appointment.groupBy({ by: ['status'], where: { date: todayRange }, _count: true }),
@@ -189,6 +219,7 @@ export async function getAdminCalendarData(query: CalendarQuery & { pending?: st
     loadPublishedTranslations(prisma, 'SERVICE_OFFERING', services.flatMap((row) => row.offeringId ? [row.offeringId] : []), locale),
   ]);
   const page = pendingRows.slice(0, 25);
+  const replyHours = await replyHoursRead;
   return {
     dateStr, view, todayStats, syncCoverage, stylists, pendingCount, monthCounts, loadedAt: new Date().toISOString(),
     services: services.map((row) => serializeDialogService(row, serviceTranslations.get(row.id), row.offeringId ? offeringTranslations.get(row.offeringId) : undefined)),
@@ -198,7 +229,7 @@ export async function getAdminCalendarData(query: CalendarQuery & { pending?: st
     diaryEntries: diaryRows.map(({ stylistIdsJson, kind, start, end, ...row }) => ({
       ...row, kind: kind as DiaryKind, stylistIds: parseDiaryStylistIds(stylistIdsJson), start: start.toISOString(), end: end.toISOString(),
     })),
-    pendingAppointments: page.map(serializePending),
+    pendingAppointments: page.map((row) => serializePending(row, replyHours)),
     pendingNext: pendingRows.length > 25 ? encodeDateCursor(page[page.length - 1]) : null,
     pendingHasPrevious: Boolean(cursor),
     rescheduleRequests: rescheduleRows.filter((row) => row.rescheduleRequestedDate && row.rescheduleRequestedAt).map((row) => ({
