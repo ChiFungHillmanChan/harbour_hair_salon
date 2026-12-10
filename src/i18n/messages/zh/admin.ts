@@ -19,6 +19,7 @@ const admin: Localized<Messages['admin']> = {
   },
   nav: {
     schedule: '預約時間表',
+    today: '今日',
     openingHours: '營業時間',
     services: '服務及價目',
     categories: '分類頁面',

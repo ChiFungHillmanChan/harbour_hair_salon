@@ -20,6 +20,7 @@ const admin = {
   },
   nav: {
     schedule: 'Schedule',
+    today: 'Today',
     openingHours: 'Opening Hours',
     services: 'Services & Pricing',
     categories: 'Category Pages',
