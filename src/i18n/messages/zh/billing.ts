@@ -8,7 +8,7 @@ const billing: Localized<Messages['billing']> = {
   unknown: '價格未知',
   items: {
     heading: '帳單',
-    help: '每次修改會即時儲存，並關閉此視窗。不會電郵通知客人。',
+    help: '每次修改會即時儲存，並關閉此視窗。不會電郵通知客人，但客人會在「我的預約」看到項目名稱及價錢（不會看到原因）。',
     loading: '正在載入帳單…',
     loadFailed: '未能載入帳單。請關閉後重新開啟此預約。',
     kind: {

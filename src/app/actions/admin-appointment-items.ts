@@ -12,7 +12,7 @@ import { describeAdminMoveClashes, type MoveClash } from '@/app/services/admin-m
 import { BookingError, bookingErrorText, describeBookingError } from '@/app/services/booking-errors';
 import { invalidateStylistIcalFeed } from '@/app/services/stylist-ical-cache';
 import { changedTreatwellSyncStatus, getTreatwellApiConfiguration } from '@/app/services/treatwell-api';
-import { billSelect, loadBill } from '@/app/services/appointment-bill-loader';
+import { billSelect, bookedLineMinutes, loadBill } from '@/app/services/appointment-bill-loader';
 import { toPence } from '@/app/services/pricing/money';
 import { describeFault } from '@/app/lib/fault';
 import { translator } from '@/i18n/messages';
@@ -155,7 +155,12 @@ async function ensureBookedLine(
   if (live) return { ...live, created: false };
   const price = current.priceAtBooking === null ? pricePence : toPence(current.priceAtBooking);
   if (price === undefined) return null;
-  const durationMin = current.durationAtBooking ?? current.service.duration;
+  // Lines kept through a service change already count in the length: never twice.
+  const others = await tx.appointmentItem.findMany({
+    where: { appointmentId: current.id, removedAt: null, kind: { not: 'BOOKED' } },
+    select: { kind: true, durationMin: true, removedAt: true },
+  });
+  const durationMin = bookedLineMinutes(current.durationAtBooking ?? current.service.duration, others);
   const created = await tx.appointmentItem.create({
     data: {
       appointmentId: current.id,
@@ -187,8 +192,9 @@ async function writeBooking(
   const before = current.durationAtBooking ?? current.service.duration;
   const durationMin = Math.max(MIN_DURATION_MINUTES, before + input.deltaMinutes);
   const durationChanged = durationMin !== before;
-  // The board and the dialog hold a booking to 12 hours; a line never stretches it past that.
-  if (durationChanged && durationMin > MAX_LINE_MINUTES) throw new ItemError('MINUTES_INVALID');
+  // The board and the dialog hold a booking to 12 hours; a line never stretches it past that
+  // (one already longer, resized on the board, may still shrink).
+  if (durationMin > before && durationMin > MAX_LINE_MINUTES) throw new ItemError('MINUTES_INVALID');
   if (durationMin > before || input.requiresPatchTest) {
     const clashes = await describeAdminMoveClashes(tx, {
       appointmentId: current.id,
@@ -266,10 +272,12 @@ export async function addAppointmentItem(input: AddAppointmentItemInput): Promis
     if (data.source === 'SERVICE') {
       const service = await tx.service.findUnique({
         where: { id: data.serviceId },
-        select: { id: true, name: true, isBookable: true, requiresPatchTest: true },
+        select: { id: true, name: true, price: true, isBookable: true, requiresPatchTest: true },
       });
       // Retired options are never offered for new work, here as in the booking dialog.
       if (!service || !service.isBookable) throw new ItemError('SERVICE_UNAVAILABLE');
+      // Any price but the listed one is a price change, and says why.
+      if (data.pricePence !== toPence(service.price) && !data.reason) throw new ItemError('REASON_REQUIRED');
       line = {
         kind: 'ADDED', serviceId: service.id, label: service.name, labelZh: await serviceNameZh(tx, service.id),
         durationMin: data.durationMin, requiresPatchTest: service.requiresPatchTest,
@@ -495,7 +503,11 @@ export async function getAppointmentBillForAdmin(appointmentId: string): Promise
 
   const row = await prisma.appointment.findUnique({
     where: { id: appointmentId },
-    select: { ...billSelect, id: true, status: true, serviceId: true, items: { ...billSelect.items, select: { ...billSelect.items.select, reason: true } } },
+    select: {
+      ...billSelect, id: true, status: true, serviceId: true, durationAtBooking: true,
+      service: { select: { name: true, duration: true } },
+      items: { ...billSelect.items, select: { ...billSelect.items.select, reason: true } },
+    },
   });
   if (!row) return { success: false, error: bookingErrorText(locale, 'APPOINTMENT_NOT_FOUND') };
   const bill = loadBill(row);
@@ -510,6 +522,8 @@ export async function getAppointmentBillForAdmin(appointmentId: string): Promise
       lines: bill.lines.map((line) => ({
         ...line,
         labelZh: line.id === null ? virtualZh : line.labelZh,
+        // The virtual booked line takes what its row would: the length less the other lines.
+        durationMin: line.id === null ? bookedLineMinutes(row.durationAtBooking ?? row.service.duration, row.items) : line.durationMin,
         reason: line.id === null ? null : reasons.get(line.id) ?? null,
       })),
       known: bill.known,

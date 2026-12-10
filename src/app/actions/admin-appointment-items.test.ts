@@ -15,6 +15,14 @@ type Item = {
   removedAt: Date | null; removedById: string | null; createdAt: Date;
 };
 
+function itemMatches(item: Item, where: Row): boolean {
+  return Object.entries(where).every(([key, value]) => {
+    const actual = (item as unknown as Row)[key];
+    if (value && typeof value === 'object' && 'not' in (value as Row)) return actual !== (value as Row).not;
+    return actual === value;
+  });
+}
+
 const OVERLAP: MoveClash = { kind: 'OVERLAP', appointmentId: 'next', customerName: 'Mei L.', start: new Date('2099-09-15T10:00:00Z'), end: new Date('2099-09-15T11:00:00Z') };
 
 function fixture(options: {
@@ -49,8 +57,8 @@ function fixture(options: {
   let inTransaction = false;
 
   const services: Record<string, Row> = {
-    'service-colour': { id: 'service-colour', name: 'Full Colour', isBookable: true, requiresPatchTest: true },
-    'service-retired': { id: 'service-retired', name: 'Old Perm', isBookable: false, requiresPatchTest: false },
+    'service-colour': { id: 'service-colour', name: 'Full Colour', price: '60.00', isBookable: true, requiresPatchTest: true },
+    'service-retired': { id: 'service-retired', name: 'Old Perm', price: '10.00', isBookable: false, requiresPatchTest: false },
   };
 
   // Any model not listed here (notificationDelivery above all) throws: no email is ever queued.
@@ -66,8 +74,8 @@ function fixture(options: {
       },
     },
     appointmentItem: {
-      findFirst: async ({ where }: { where: Row }) => structuredClone(state.items.find((item) =>
-        Object.entries(where).every(([key, value]) => (item as unknown as Row)[key] === value)) ?? null),
+      findFirst: async ({ where }: { where: Row }) => structuredClone(state.items.find((item) => itemMatches(item, where)) ?? null),
+      findMany: async ({ where }: { where: Row }) => structuredClone(state.items.filter((item) => itemMatches(item, where))),
       create: async ({ data }: { data: Row }) => {
         const item = { id: `item-${nextId++}`, serviceId: null, labelZh: null, reason: null, addedById: null, removedAt: null, removedById: null, createdAt: new Date(), ...data } as Item;
         state.items.push(item);
@@ -230,6 +238,36 @@ test('a service from the menu snapshots its name, takes the price staff typed, a
   assert.equal(feedInvalidations(), 1, 'a longer booking drops the busy feed and pushes Google');
   assert.equal((audits[0].metadata as Row).bookingMinutes, 105);
   assert.equal(state.appointment.notificationVersion, 3, 'no customer notification version');
+});
+
+test('a menu service at any price but its listed one needs a reason', async () => {
+  const { actions, state } = fixture();
+  const input = { source: 'SERVICE' as const, appointmentId: 'appt-1', expectedUpdatedAt: EXPECTED, serviceId: 'service-colour', pricePence: 5500, durationMin: 60, overrideClashes: false };
+  assert.deepEqual(await actions.addAppointmentItem(input), { success: false, error: 'Give a reason for the price change.' });
+  assert.equal(state.items.length, 0);
+  assert.deepEqual(await actions.addAppointmentItem({ ...input, reason: 'Short hair' }), { success: true });
+  assert.deepEqual([state.items[1].pricePence, state.items[1].reason], [5500, 'Short hair']);
+});
+
+test('lines kept through a service change are never counted twice in the booked line\'s minutes', async () => {
+  // Booked 45 + a 30-minute colour = 75; the BOOKED row went with the old service.
+  const { actions, state } = fixture({ items: [
+    { id: 'old-booked', kind: 'BOOKED', pricePence: 3000, durationMin: 45, removedAt: new Date('2099-09-02T00:00:00Z') },
+    { id: 'colour', kind: 'CUSTOM', pricePence: 4500, durationMin: 30 },
+  ] });
+  state.appointment.durationAtBooking = 75;
+  assert.deepEqual(await actions.addAppointmentItem(custom({ label: 'Toner', pricePence: 1000 }) as never), { success: true });
+  const booked = state.items.find((item) => item.kind === 'BOOKED' && item.removedAt === null)!;
+  assert.equal(booked.durationMin, 45);
+  assert.equal(booked.pricePence, 4500, 'priced from the new priceAtBooking');
+  assert.equal(state.appointment.durationAtBooking, 75);
+});
+
+test('a booking already over 12 hours may still shrink', async () => {
+  const { actions, state } = fixture({ items: [{ id: 'long', kind: 'CUSTOM', pricePence: 100, durationMin: 30 }] });
+  state.appointment.durationAtBooking = 750;
+  assert.deepEqual(await actions.removeAppointmentItem({ appointmentId: 'appt-1', expectedUpdatedAt: EXPECTED, itemId: 'long' }), { success: true });
+  assert.equal(state.appointment.durationAtBooking, 720);
 });
 
 test('a retired service cannot be added', async () => {
@@ -395,10 +433,11 @@ test('the dialog\'s bill comes from computeBill, with reasons and the booked lin
   const result = await actions.getAppointmentBillForAdmin('appt-1');
   assert.ok(result.success);
   const { bill } = result;
-  assert.deepEqual(bill.lines.map((line) => [line.id, line.kind, line.labelZh, line.pricePence, line.reason]), [
-    [null, 'BOOKED', '剪髮', 4500, null],
-    ['colour', 'CUSTOM', null, 4500, null],
-    ['regular', 'ADJUSTMENT', null, -500, 'Regular customer'],
+  assert.deepEqual(bill.lines.map((line) => [line.id, line.kind, line.labelZh, line.pricePence, line.durationMin, line.reason]), [
+    // 45 minutes booked in all, 30 of them the colour's.
+    [null, 'BOOKED', '剪髮', 4500, 15, null],
+    ['colour', 'CUSTOM', null, 4500, 30, null],
+    ['regular', 'ADJUSTMENT', null, -500, 0, 'Regular customer'],
   ]);
   assert.equal(bill.itemsTotalPence, 8500);
   assert.equal(bill.tierDiscountPercent, 10);

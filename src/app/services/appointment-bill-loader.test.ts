@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { billSelect, hasBillItems, loadBill, loadBillInput, type BillSource } from './appointment-bill-loader';
+import { billSelect, bookedLineMinutes, hasBillItems, loadBill, loadBillInput, type BillSource } from './appointment-bill-loader';
 
 const REMOVED = new Date('2026-12-10T10:00:00Z');
 
@@ -99,4 +99,11 @@ test('hasBillItems: only a live line counts as an edited bill', () => {
   assert.equal(hasBillItems({ items: [] }), false);
   assert.equal(hasBillItems({ items: [{ id: 'x', kind: 'ADDED', label: 'x', labelZh: null, pricePence: 1, durationMin: 0, removedAt: REMOVED }] }), false);
   assert.equal(hasBillItems({ items: [{ id: 'x', kind: 'ADDED', label: 'x', labelZh: null, pricePence: 1, durationMin: 0, removedAt: null }] }), true);
+});
+
+test('bookedLineMinutes: the booking\'s length less the other live lines, never below 0', () => {
+  const item = (kind: string, durationMin: number, removedAt: Date | null = null) => ({ kind, durationMin, removedAt });
+  assert.equal(bookedLineMinutes(75, []), 75);
+  assert.equal(bookedLineMinutes(75, [item('CUSTOM', 30), item('ADDED', 60, REMOVED), item('BOOKED', 45)]), 45);
+  assert.equal(bookedLineMinutes(30, [item('ADDED', 60)]), 0);
 });

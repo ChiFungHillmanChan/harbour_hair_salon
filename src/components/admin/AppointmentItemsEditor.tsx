@@ -168,7 +168,7 @@ export function AppointmentItemsPanel({
     setAdding((previous) => previous && ({
       ...previous,
       serviceId,
-      ...(service ? { price: poundsText(service.amountPence), minutes: String(service.duration) } : {}),
+      ...(service ? { price: poundsText(service.amountPence), minutes: String(service.duration), listedPence: service.amountPence } : {}),
     }));
   };
   const updateAdd = (patch: Partial<AddForm>) => setAdding((previous) => previous && ({ ...previous, ...patch }));

@@ -89,3 +89,18 @@ export function loadBill(appointment: BillSource): Bill {
 export function hasBillItems(appointment: Pick<BillSource, 'items'>): boolean {
   return appointment.items.some((item) => item.removedAt === null);
 }
+
+/**
+ * The booked service's own minutes: the booking's length less the minutes of
+ * the other live lines, never below 0. A line's minutes were added to the
+ * length when it was saved, so this is what the booked work itself takes.
+ */
+export function bookedLineMinutes(
+  bookingMinutes: number,
+  items: Pick<BillItemInput, 'kind' | 'durationMin' | 'removedAt'>[],
+): number {
+  const added = items
+    .filter((item) => item.removedAt === null && item.kind !== 'BOOKED')
+    .reduce((sum, item) => sum + item.durationMin, 0);
+  return Math.max(0, bookingMinutes - added);
+}

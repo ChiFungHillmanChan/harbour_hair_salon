@@ -12,6 +12,8 @@ export type AddMode = 'SERVICE' | 'CUSTOM' | 'ADJUSTMENT';
 export type AddForm = {
   mode: AddMode;
   serviceId: string;
+  /** The chosen service's listed price: any other price needs a reason. */
+  listedPence: number | null;
   label: string;
   labelZh: string;
   price: string;
@@ -19,7 +21,7 @@ export type AddForm = {
   reason: string;
 };
 
-export const EMPTY_ADD_FORM: AddForm = { mode: 'SERVICE', serviceId: '', label: '', labelZh: '', price: '', minutes: '0', reason: '' };
+export const EMPTY_ADD_FORM: AddForm = { mode: 'SERVICE', serviceId: '', listedPence: null, label: '', labelZh: '', price: '', minutes: '0', reason: '' };
 
 /** Editing one line in place. */
 export type LineForm = { label: string; price: string; minutes: string; reason: string };
@@ -63,6 +65,7 @@ export function buildAddInput(form: AddForm, guard: Guard, overrideClashes: bool
   const minutes = parseMinutes(form.minutes);
   if (minutes === null) return { ok: false, problem: 'errors.MINUTES_INVALID' };
   const reason = form.reason.trim() || undefined;
+  if (form.mode === 'SERVICE' && form.listedPence !== null && price !== form.listedPence && !reason) return { ok: false, problem: 'errors.REASON_REQUIRED' };
   return form.mode === 'SERVICE'
     ? { ok: true, input: { ...guard, source: 'SERVICE', serviceId: form.serviceId, pricePence: price, durationMin: minutes, reason, overrideClashes } }
     : { ok: true, input: { ...guard, source: 'CUSTOM', label: form.label.trim(), labelZh: form.labelZh.trim(), pricePence: price, durationMin: minutes, reason, overrideClashes } };

@@ -46,6 +46,8 @@ test('the add form becomes the action input for each kind of line, or names what
     ok: true,
     input: { ...guard, source: 'SERVICE', serviceId: 'colour', pricePence: 6000, durationMin: 60, reason: undefined, overrideClashes: false },
   });
+  assert.deepEqual(buildAddInput({ ...EMPTY_ADD_FORM, serviceId: 'colour', listedPence: 6000, price: '55', minutes: '60' }, guard, false), { ok: false, problem: 'errors.REASON_REQUIRED' });
+  assert.equal(buildAddInput({ ...EMPTY_ADD_FORM, serviceId: 'colour', listedPence: 6000, price: '60', minutes: '60' }, guard, false).ok, true);
   assert.deepEqual(buildAddInput({ ...EMPTY_ADD_FORM, mode: 'CUSTOM', label: ' Add colour ', labelZh: '加染', price: '45', minutes: '' }, guard, true), {
     ok: true,
     input: { ...guard, source: 'CUSTOM', label: 'Add colour', labelZh: '加染', pricePence: 4500, durationMin: 0, reason: undefined, overrideClashes: true },
@@ -171,8 +173,12 @@ test('adding a service offers only bookable ones, prefills its price and minutes
   assert.equal(nodes.find((node) => node.props.id === 'item-add-minutes')!.props.value, '60');
   m.input('item-add-price', '55', nodes);
   m.button('Save')();
+  assert.equal(m.calls.length, 0, 'a price off the list needs a reason first');
+  assert.match(text(m.render().find((node) => node.props.role === 'alert')), /Give a reason for the price change\./);
+  m.input('item-add-reason', 'Short hair');
+  m.button('Save')();
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(m.calls, [{ action: 'add', input: { ...guard, source: 'SERVICE', serviceId: 'colour-svc', pricePence: 5500, durationMin: 60, reason: undefined, overrideClashes: false } }]);
+  assert.deepEqual(m.calls, [{ action: 'add', input: { ...guard, source: 'SERVICE', serviceId: 'colour-svc', pricePence: 5500, durationMin: 60, reason: 'Short hair', overrideClashes: false } }]);
   assert.equal(m.saved(), 1);
 });
 

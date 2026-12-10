@@ -10,7 +10,7 @@ const billing = {
   /** Staff editing a booking's bill lines (components/admin/AppointmentItemsEditor.tsx). */
   items: {
     heading: 'Bill',
-    help: 'Each change is saved at once and closes this window. The customer is not emailed.',
+    help: 'Each change is saved at once and closes this window. The customer is not emailed, but sees the line names and prices in My Bookings (never the reasons).',
     loading: 'Loading the bill…',
     loadFailed: 'Could not load the bill. Close and open the booking again.',
     kind: {
