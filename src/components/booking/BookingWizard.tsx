@@ -16,6 +16,7 @@ import { isBookingClosedAnswer } from './closed-answer';
 import { reconcileSelection } from './reconcile-selection';
 import { DepositCardForm } from './DepositCardForm';
 import { DepositRows, DepositTerms, PaymentUnavailableNotice } from './DepositSummary';
+import { TierNoDepositNotice, TierPriceRows } from './TierPriceRows';
 import { depositVerificationDetails, SQUARE_TOKENIZE_TIMEOUT_MS, SquareTimeoutError, withTimeout, type DepositCard, type DepositPayer, type SquarePublicConfig } from './square-web-payments';
 import { thrownReport } from '@/app/lib/card-check-report';
 import { sendCardCheckFailure } from './card-check-client';
@@ -72,6 +73,7 @@ export function BookingWizard({ services, offerings, categories, stylists, close
   const t = useT('booking');
   const tp = useT('pricing');
   const tc = useT('common');
+  const tt = useT('tiers');
   const locale = useLocale();
   const formatPrice = useFormatPrice();
   const formatServicePrice = useFormatServicePrice();
@@ -379,9 +381,11 @@ export function BookingWizard({ services, offerings, categories, stylists, close
         phone,
         // The exact price on screen. If the price list changed meanwhile the
         // server books nothing and returns the new price to confirm.
+        // With the tier the server quoted (never chosen here): a tier staff
+        // change meanwhile is answered like a new price.
         expectedQuote: activeQuote
-          ? { serviceId: activeQuote.serviceId, priceVersion: activeQuote.priceVersion, amountPence: activeQuote.amountPence }
-          : { serviceId: selectedService.id, priceVersion: selectedService.priceVersion, amountPence: selectedService.amountPence },
+          ? { serviceId: activeQuote.serviceId, priceVersion: activeQuote.priceVersion, amountPence: activeQuote.amountPence, tier: activeQuote.tier?.tier }
+          : { serviceId: selectedService.id, priceVersion: selectedService.priceVersion, amountPence: selectedService.amountPence, tier: depositPreview?.ok ? depositPreview.tier : undefined },
         // The deposit on screen, when known; the server refuses if it changed.
         ...(depositPreview?.ok ? { expectedDepositPence: depositPreview.depositPence } : {}),
         ...(submission ? { paymentToken: submission.token, attemptKey: submission.attemptKey } : {}),
@@ -995,6 +999,7 @@ export function BookingWizard({ services, offerings, categories, stylists, close
                       <PriceFinePrint service={priceSource} className="mt-1" />
                     </dd>
                   </div>
+                  {depositPreview?.ok && <TierPriceRows t={tt} formatPrice={formatPrice} preview={depositPreview} priceType={priceSource.priceType} />}
                   {depositDue && (
                     <DepositRows t={t} formatPrice={formatPrice} depositPence={depositDue.depositPence} remainderPence={depositDue.remainderPence} price={priceSource} />
                   )}
@@ -1022,6 +1027,7 @@ export function BookingWizard({ services, offerings, categories, stylists, close
             <p id="booking-phone-help" className="mt-2 text-xs text-zinc-500">{t('confirm.phoneHelp')}</p>
           </div>
 
+          {depositPreview?.ok && depositPreview.tier === 'CLOSE' && <TierNoDepositNotice t={tt} />}
           {depositDue && (
             <div className="space-y-4">
               <DepositTerms t={t} amount={formatPrice(depositDue.depositPence)} startsWithin24Hours={startsWithin24Hours} startsWithinRefundNotice={startsWithinRefundNotice} />

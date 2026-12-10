@@ -24,6 +24,9 @@ import { DEPOSIT_REFUND_NOTICE_HOURS, LATE_ARRIVAL_CANCEL_MINUTES } from '@/app/
 import { formatSalonClock, formatSalonLongDate } from '@/i18n/dates';
 import { toTelHref } from '@/app/lib/phone';
 import { useLocale, useT } from '@/i18n/client';
+import { TierBadge } from './TierBadge';
+import { TierDiscountLine } from '@/components/appointments/TierDiscountLine';
+import type { BookedTierDiscount } from '@/app/lib/booked-tier-discount';
 import { DEFAULT_LOCALE, HTML_LANG, LOCALE_LABEL, LOCALES, isLocale, type Locale } from '@/i18n/config';
 import { clearDraft, useDraftState } from '@/i18n/draft-store';
 import { resolveSalonDateTime, salonDateKey } from '@/app/services/salon-time';
@@ -66,6 +69,9 @@ export type DialogTarget =
       durationMin: number;
       notes: string;
       customerName: string;
+      /** The customer's tier today (TierBadge), and the discount frozen on this booking. */
+      customerTier?: string | null;
+      tierDiscount?: BookedTierDiscount | null;
       /** The customer's phone and email as staff can use them (no walk-in or erased placeholder), when known. */
       customerPhone?: string | null;
       customerEmail?: string | null;
@@ -151,6 +157,7 @@ export function AppointmentDialog({
 }) {
   const t = useT('adminSchedule');
   const tp = useT('pricing');
+  const tt = useT('tiers');
   const locale = useLocale();
   const isEdit = target.mode === 'edit';
   // New bookings and service changes may only use options open to new bookings.
@@ -527,6 +534,7 @@ export function AppointmentDialog({
           {target.mode === 'edit' ? (
             <div className="rounded border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm">
               <span className="font-medium text-zinc-900">{target.customerName}</span>
+              <TierBadge tier={target.customerTier} t={tt} className="ml-2 align-middle" />
               <span className="ml-2 text-zinc-500">· {t.dynamic(`status.${target.status}`, undefined, target.status)}</span>
               {deposit && <DepositChip deposit={deposit} t={t} className="ml-2 align-middle" />}
               {/* Asks Square now: a stuck hold, an unclear capture or a pending refund. */}
@@ -659,6 +667,7 @@ export function AppointmentDialog({
               <p className="text-sm font-semibold text-zinc-900 tabular-nums">{priceText.amount}</p>
               {priceText.notes.length > 0 && <p className="text-[11px] leading-snug text-zinc-500">{priceText.notes.join(' · ')}</p>}
               {priceHelp && <p className="mt-1 text-xs text-zinc-500">{priceHelp}</p>}
+              {!pricing && target.mode === 'edit' && <TierDiscountLine discount={target.tierDiscount} t={tt} formatPrice={formatPrice} />}
             </div>
           )}
 

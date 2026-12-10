@@ -16,6 +16,7 @@ import type { DiaryKind } from './google-diary-classify';
 import { DEFAULT_LOCALE, type Locale } from '@/i18n/config';
 import { loadPublishedTranslations, overlay } from './content/translations';
 import type { ContentFields } from './content/fields';
+import { bookedTierDiscount } from '@/app/lib/booked-tier-discount';
 
 // The service's CURRENT price is deliberately not selected: an appointment
 // shows only the price recorded when it was booked (unknown when none was).
@@ -23,7 +24,7 @@ export const calendarAppointmentSelect = {
   id: true, date: true, status: true, stylistId: true, serviceId: true, updatedAt: true,
   durationAtBooking: true, priceAtBooking: true, quoteJson: true, notes: true,
   rescheduleRequestedDate: true, rescheduleRequestedAt: true, arrivedAt: true, depositLockedAt: true,
-  user: { select: { id: true, name: true, email: true, phone: true } },
+  user: { select: { id: true, name: true, email: true, phone: true, customerTier: true } },
   stylist: { select: { name: true, calendarColor: true, googleColorId: true } },
   service: { select: { name: true, duration: true, calendarColor: true } },
   // The card deposit's state (deposit-display.ts) and our own refund ids —
@@ -32,6 +33,8 @@ export const calendarAppointmentSelect = {
   // The consultation credit staff applied (consultation-credit.ts): the dialog shows it.
   consultationCreditPence: true,
   consultationCreditFrom: { select: { date: true } },
+  // The customer tier discount frozen on the booking (owner decisions 2026-12-10).
+  tierAtBooking: true, tierDiscountPence: true,
 } satisfies Prisma.AppointmentSelect;
 
 type CalendarRow = Prisma.AppointmentGetPayload<{ select: typeof calendarAppointmentSelect }>;
@@ -59,8 +62,10 @@ export function serializeCalendarAppointment(row: CalendarRow, includeContact = 
     consultationCredit: row.consultationCreditPence !== null && row.consultationCreditFrom
       ? { amountPence: row.consultationCreditPence, consultationDate: row.consultationCreditFrom.date.toISOString() }
       : null,
+    tierDiscount: bookedTierDiscount(row),
     // Contact details only where a booking opens (day and week): staff call or email the customer from the dialog.
-    user: { id: row.user.id, name: row.user.name, email: includeContact ? row.user.email : null, phone: includeContact ? row.user.phone : null },
+    // The customer's tier today (TierBadge); what this booking was priced at is tierDiscount.
+    user: { id: row.user.id, name: row.user.name, email: includeContact ? row.user.email : null, phone: includeContact ? row.user.phone : null, tier: row.user.customerTier },
     stylist: row.stylist,
     service: row.service,
   };
@@ -145,7 +150,7 @@ export async function getAdminCalendarData(query: CalendarQuery & { pending?: st
   const [appointments, todayStats, syncCoverage, stylists, busyBlocks, diaryRows, pendingRows, pendingCount, monthCounts, services, rescheduleRows] = await Promise.all([
     view === 'year' ? Promise.resolve([]) : prisma.appointment.findMany({
       where: { date: range },
-      select: { ...calendarAppointmentSelect, user: { select: { id: true, name: true, email: contactView, phone: contactView } } },
+      select: { ...calendarAppointmentSelect, user: { select: { id: true, name: true, email: contactView, phone: contactView, customerTier: true } } },
       orderBy: [{ date: 'asc' }, { id: 'asc' }],
     }),
     prisma.appointment.groupBy({ by: ['status'], where: { date: todayRange }, _count: true }),

@@ -1,4 +1,5 @@
 import { toPence, type Pence } from './money';
+import type { CustomerTier } from '@/app/lib/customer-tier';
 import { DISCOUNTS_PAUSED, effectivePriceNature, isHairLength, isPriceNature, isPriceType, isVatDisplay, type HairLength, type PriceNature, type PriceType, type VatDisplay } from './policy';
 
 /**
@@ -26,6 +27,25 @@ export type PriceQuote = {
   /** Always false while DISCOUNTS_PAUSED: no offer or code was applied. */
   discountsApplied: false;
   priceSource: string | null;
+  /**
+   * The customer's tier discount (pricing/tier-quote.ts), read from their own
+   * row on the server. amountPence stays the list price; absent on quotes
+   * stored before tiers (2026-12-10) and on quotes made for no customer.
+   */
+  tier?: TierPricing;
+};
+
+/** A customer tier applied to one quote (lib/customer-tier.ts, owner decisions 2026-12-10). */
+export type TierPricing = {
+  tier: CustomerTier;
+  /** 0, 10 or 20; 100 for a close customer's consultation or patch test. */
+  percent: number;
+  /** percent of amountPence, half a penny up (services/appointment-bill.ts). */
+  discountPence: Pence;
+  /** amountPence less the discount: what the deposit is worked out from. */
+  payablePence: Pence;
+  /** CLOSE: no deposit, so no card step. */
+  waivesDeposit: boolean;
 };
 
 export type QuoteLine =
@@ -107,15 +127,20 @@ export function buildQuote(service: QuotableService, base?: QuoteBase | null): P
   };
 }
 
-/** What the client last showed the customer; compared on submit. */
-export type QuoteExpectation = { serviceId: string; priceVersion: number; amountPence: Pence };
+/**
+ * What the client last showed the customer; compared on submit. `tier`: the
+ * tier the page priced with (missing = NONE), so a tier staff change while the
+ * page is open is caught exactly like a new price list.
+ */
+export type QuoteExpectation = { serviceId: string; priceVersion: number; amountPence: Pence; tier?: CustomerTier };
 
 /** True when the price the customer confirmed is still the price. */
 export function quoteMatches(quote: PriceQuote, expected: QuoteExpectation | null | undefined): boolean {
   return Boolean(expected)
     && expected!.serviceId === quote.serviceId
     && expected!.priceVersion === quote.priceVersion
-    && expected!.amountPence === quote.amountPence;
+    && expected!.amountPence === quote.amountPence
+    && (expected!.tier ?? 'NONE') === (quote.tier?.tier ?? 'NONE');
 }
 
 /** Read a stored quote; anything unrecognised is treated as absent (unknown). */

@@ -15,6 +15,7 @@ import { Pagination } from '@/components/admin/Pagination';
 import { ClientMessages } from '@/i18n/ClientMessages';
 import { getLocale, getT } from '@/i18n/server';
 import { alternatesFor, ogLocale } from '@/i18n/metadata';
+import { bookedTierDiscount } from '@/app/lib/booked-tier-discount';
 import type { Metadata } from 'next';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -64,6 +65,8 @@ export default async function AppointmentsPage({ searchParams }: { searchParams?
     priceAtBooking: true, quoteJson: true, durationAtBooking: true,
     // The consultation credit recorded on the booking; its source and the treatment's own price are untouched.
     consultationCreditPence: true,
+    // The customer tier discount frozen on the booking (owner decisions 2026-12-10).
+    tierAtBooking: true, tierDiscountPence: true,
     // Moved at a request made inside 48 hours: cancelling keeps the deposit.
     depositLockedAt: true,
     stylist: { select: { name: true } },
@@ -116,6 +119,7 @@ export default async function AppointmentsPage({ searchParams }: { searchParams?
         },
         price,
         consultationCreditPence: a.consultationCreditPence,
+        tierDiscount: bookedTierDiscount(a),
         deposit: depositView(a.paymentAttempt),
         depositLocked: a.depositLockedAt != null,
         hasReview: Boolean(a.review),

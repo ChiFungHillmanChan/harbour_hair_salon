@@ -658,3 +658,35 @@ test('a move asked for less than 48 hours before the booking says its deposit st
   const plain = appointmentEmailContent('RESCHEDULE', moved, 'en-GB', { oldDate: requestedDate });
   assert.ok(!plain.footnotes.some((line) => /non-refundable/.test(line)), 'an ordinary move says nothing about the deposit');
 });
+
+// Customer tiers (owner decisions 2026-12-10): the booking's frozen discount is
+// a row beside the price, and what is left to pay is worked out after it.
+for (const locale of ['en-GB', 'zh-HK'] as const) {
+  const row = locale === 'en-GB' ? { label: 'VIP 1 discount', value: '−£10.00' } : { label: 'VIP 1 折扣', value: '−£10.00' };
+  const vip = { ...priced, price: { ...priced.price, amountPence: 10000 }, tierDiscount: { tier: 'VIP1', pence: 1000 } };
+
+  test(`the tier discount row is on the confirmation, request, reschedule, reminder and salon alert (${locale})`, () => {
+    for (const kind of ['CONFIRMATION', 'REQUEST_RECEIVED', 'REMINDER', 'SALON_ALERT'] as const) {
+      assert.ok(appointmentEmailContent(kind, vip, locale).details.some((detail) => detail.label === row.label && detail.value === row.value), kind);
+    }
+    assert.ok(appointmentEmailContent('RESCHEDULE', vip, locale, { oldDate: new Date('2026-08-01T09:30:00.000Z') }).details.some((detail) => detail.label === row.label));
+    // None before tiers, none for NONE or a zero discount.
+    for (const tierDiscount of [undefined, null, { tier: 'NONE', pence: 500 }, { tier: 'VIP1', pence: 0 }, { tier: 'BOGUS', pence: 500 }]) {
+      assert.ok(!appointmentEmailContent('CONFIRMATION', { ...vip, tierDiscount }, locale).details.some((detail) => detail.value.startsWith('−') && detail.label !== (locale === 'en-GB' ? 'Consultation credit' : '諮詢費抵扣')), JSON.stringify(tierDiscount));
+    }
+  });
+
+  test(`what is left to pay comes off the price after the tier discount (${locale})`, () => {
+    // £100 − £10 VIP − £18 deposit = £72.
+    const text = renderPlainText(appointmentEmailContent('CONFIRMATION', { ...vip, deposit: { amountPence: 1800, status: 'CAPTURED' } }, locale));
+    assert.match(text, /£72\.00/);
+    // With a consultation credit too: £100 − £10 − £15 = £75.
+    assert.match(renderPlainText(appointmentEmailContent('CONFIRMATION', { ...vip, consultationCreditPence: 1500 }, locale)), /£75\.00/);
+  });
+
+  test(`a close customer's free consultation promises no credit (${locale})`, () => {
+    const free = { ...priced, price: { ...priced.price, amountPence: 2000 }, isConsultation: true, tierDiscount: { tier: 'CLOSE', pence: 2000 } };
+    const notes = appointmentEmailContent('CONFIRMATION', free, locale).footnotes.join(' ');
+    assert.doesNotMatch(notes, /£20\.00/);
+  });
+}

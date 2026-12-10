@@ -175,3 +175,29 @@ test('unknown, retired, unlisted and inconsistently priced services are refused 
   }
   assert.equal(f.reads.includes('settings'), false);
 });
+
+test('a customer\'s tier is read from their row: the deposit is a share of the price after the discount, and 0 for a close customer', async () => {
+  const withTier = (tier: string, services: FakeService[] = [service()]) => {
+    const f = fakeDb(services);
+    const users: string[] = [];
+    const db = { ...(f.db as object), user: { findUnique: async ({ where }: { where: { id: string } }) => { users.push(where.id); return { customerTier: tier }; } } };
+    return { db: db as never, users };
+  };
+  // 20% policy on a £50 cut: VIP2 pays £40, so the deposit is £8.
+  const vip2 = withTier('VIP2');
+  const priced = await quoteDepositForNewBooking(vip2.db, 'cut', 'user-1');
+  assert.deepEqual(vip2.users, ['user-1']);
+  assert.equal(priced.quote.amountPence, 5000, 'the list price stays the quote amount');
+  assert.equal(priced.quote.tier?.payablePence, 4000);
+  assert.deepEqual([priced.deposit.depositPence, priced.deposit.remainderPence], [800, 3200]);
+  // Close customer: no deposit, even with a fixed service deposit.
+  const close = withTier('CLOSE', [service({ depositOverridePence: 1500 })]);
+  const closePriced = await quoteDepositForNewBooking(close.db, 'cut', 'user-1');
+  assert.deepEqual([closePriced.deposit.depositPence, closePriced.deposit.remainderPence], [0, 5000]);
+  // No customer (signed out): list price, no tier read at all.
+  const anonymous = withTier('VIP2');
+  const listed = await quoteDepositForNewBooking(anonymous.db, 'cut');
+  assert.deepEqual(anonymous.users, []);
+  assert.equal(listed.quote.tier, undefined);
+  assert.equal(listed.deposit.depositPence, 1000);
+});

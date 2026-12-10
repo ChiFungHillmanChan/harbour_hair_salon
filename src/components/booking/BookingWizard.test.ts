@@ -167,6 +167,8 @@ const DepositTerms = (props: unknown) => props;
 const PaymentUnavailableNotice = (props: unknown) => props;
 const DepositCardForm = (props: unknown) => props;
 const TimeSlotGrid = (props: unknown) => props;
+const TierPriceRows = (props: unknown) => props;
+const TierNoDepositNotice = (props: unknown) => props;
 
 const DAY = '2099-10-06';
 const TIME = '11:00';
@@ -179,7 +181,7 @@ const booking = translator('en-GB', 'booking');
 
 /** What submitBooking answers; an Error makes it reject instead. */
 type Answer = Record<string, unknown> | Error;
-type Submitted = { expectedDepositPence?: number; paymentToken?: string; attemptKey?: string };
+type Submitted = { expectedDepositPence?: number; paymentToken?: string; attemptKey?: string; expectedQuote?: { tier?: string } };
 
 function mountWizard(options: { draft: Record<string, unknown>; preview?: unknown; answers?: Answer[] }) {
   const slots: unknown[] = [];
@@ -258,6 +260,7 @@ function mountWizard(options: { draft: Record<string, unknown>; preview?: unknow
     './BookingClosedNotice': { BookingClosedNotice: () => null },
     './DepositCardForm': { DepositCardForm },
     './DepositSummary': { DepositRows, DepositTerms, PaymentUnavailableNotice },
+    './TierPriceRows': { TierPriceRows, TierNoDepositNotice },
     '@/components/pricing/PriceParts': {
       Duration: () => null, OptionLabel: () => null, PriceFinePrint: () => null, SurchargeBreakdown: () => null,
       useCategoryLabel: () => (category: string) => category, useFormatPrice: () => (pence: number) => `£${(pence / 100).toFixed(2)}`,
@@ -590,4 +593,35 @@ test('a card accepted but a request that could not be sent is reported, and so i
   assert.equal(alertText(after), booking('deposit.cardNotReady'));
   assert.deepEqual(early.reports.map((report) => [report.kind, report.environment]), [['CARD_NOT_READY', 'sandbox']]);
   assert.deepEqual(early.submissions, []);
+});
+
+// Customer tiers (owner decisions 2026-12-10): the server quotes the tier
+// (previewBookingQuote); the page shows the discount, and echoes the tier back
+// with the price it confirms so a tier change is caught like a new price.
+test('a VIP sees the discount and their price; the tier the server quoted is sent back with the price', async () => {
+  const vip = { ok: true, amountPence: 4000, tier: 'VIP1', tierDiscountPence: 400, payablePence: 3600, depositPence: 1800, remainderPence: 1800 };
+  const wizard = mountWizard({ draft: CONFIRM, preview: vip });
+  const tree = await withCardReady(wizard, fakeCard().card);
+  assert.deepEqual(byType(tree, TierPriceRows)!.props.preview, vip);
+  assert.equal(byType(tree, TierNoDepositNotice), undefined);
+  assert.equal(byType(tree, DepositRows)!.props.depositPence, 1800);
+  assert.equal(text(submitButton(tree)), 'Request booking – pay £18.00 deposit if confirmed');
+  await wizard.submit();
+  assert.equal(wizard.submissions[0].expectedQuote?.tier, 'VIP1');
+  assert.equal(wizard.submissions[0].expectedDepositPence, 1800);
+});
+
+test('a close customer is told no deposit is needed: no card form, and the request is sent without a card', async () => {
+  const close = { ok: true, amountPence: 4000, tier: 'CLOSE', tierDiscountPence: 0, payablePence: 4000, depositPence: 0, remainderPence: 4000 };
+  const wizard = mountWizard({ draft: CONFIRM, preview: close });
+  const tree = await wizard.settle();
+  assert.ok(byType(tree, TierNoDepositNotice));
+  assert.equal(byType(tree, DepositCardForm), undefined);
+  assert.equal(byType(tree, DepositTerms), undefined);
+  assert.equal(submitButton(tree).props.disabled, false);
+  assert.equal(text(submitButton(tree)), 'Confirm Booking');
+  await wizard.submit();
+  assert.equal(wizard.submissions[0].expectedQuote?.tier, 'CLOSE');
+  assert.equal(wizard.submissions[0].paymentToken, undefined);
+  assert.equal(wizard.submissions[0].expectedDepositPence, 0);
 });

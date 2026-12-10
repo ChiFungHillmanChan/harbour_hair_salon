@@ -1,24 +1,27 @@
 import { AdminResponsiveTable } from '@/components/admin/AdminResponsiveTable';
 import { requireAdmin } from '@/app/lib/session';
-import prisma, { getDatabaseProvider } from '@/app/lib/prisma';
+import prisma from '@/app/lib/prisma';
 import { AdminUserForm } from '@/components/admin/AdminUserForm';
 import { CustomerErasureSection } from '@/components/admin/CustomerErasureSection';
-import { deleteAdminUser, promoteGoogleUserToAdmin } from '@/app/actions/admin';
+import { deleteAdminUser } from '@/app/actions/admin';
 import { pageNumber, searchText } from '@/app/lib/pagination';
 import { Pagination } from '@/components/admin/Pagination';
 import { ResetPasswordButton } from '@/components/admin/ResetPasswordButton';
 import { RowActionButton } from '@/components/admin/RowActionButton';
 import { formatSalonMediumDate } from '@/i18n/dates';
-import { localizeHref } from '@/i18n/paths';
 import { getLocale, getT } from '@/i18n/server';
+import { AdminCustomerList } from '@/components/admin/AdminCustomerList';
+import { customerFilterFrom } from '@/app/services/admin-customer-list';
 
-export default async function AdminUsersPage({ searchParams }: { searchParams: Promise<{ page?: string; q?: string; admins?: string; erase?: string }> }) {
+export default async function AdminUsersPage({ searchParams }: { searchParams: Promise<{ page?: string; q?: string; admins?: string; erase?: string; kind?: string }> }) {
   const session = await requireAdmin();
   const [query, locale, t] = await Promise.all([searchParams, getLocale(), getT('adminOps')]);
   const page = pageNumber(query.page);
   const adminPage = pageNumber(query.admins);
   const q = searchText(query.q);
-  const [adminRows, customerRows] = await Promise.all([prisma.user.findMany({
+  // Every customer, not only Google accounts (owner decision 2026-12-10): AdminCustomerList.
+  const kind = customerFilterFrom(query.kind);
+  const adminRows = await prisma.user.findMany({
     where: { role: 'ADMIN' },
     select: {
       id: true,
@@ -28,20 +31,8 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: P
       oauthAccounts: { where: { provider: 'google' }, select: { id: true } },
     },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 26, skip: (adminPage - 1) * 25,
-  }), prisma.user.findMany({
-    where: {
-      role: 'USER',
-      // Addresses are stored lower-case (sign-in, registration and admin forms
-      // all normalise them), so search them that way. Names ignore case; `mode`
-      // is Postgres-only, and SQLite's LIKE already ignores ASCII case.
-      ...(q ? { OR: [{ name: getDatabaseProvider() === 'postgresql' ? { contains: q, mode: 'insensitive' as const } : { contains: q } }, { email: { contains: q.toLowerCase() } }] } : {}),
-      oauthAccounts: { some: { provider: 'google' } },
-    },
-    select: { id: true, name: true, email: true, createdAt: true },
-    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 26, skip: (page - 1) * 25,
-  })]);
+  });
   const admins = adminRows.slice(0, 25);
-  const googleCustomers = customerRows.slice(0, 25);
 
   return (
     <div className="p-3 sm:p-6 lg:p-8">
@@ -98,48 +89,8 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: P
         </AdminResponsiveTable>
       </div>
 
-      <Pagination path="/admin/users" page={adminPage} pageKey="admins" hasMore={adminRows.length > 25} query={{ q, page: String(page) }} />
-      <div className="mt-8 rounded-lg border border-zinc-200 bg-white shadow">
-        <div className="border-b border-zinc-200 p-3 sm:p-6">
-          <h2 className="text-lg font-bold text-zinc-900">{t('users.google.title')}</h2>
-          <p className="mt-1 text-sm text-zinc-600">{t('users.google.intro')}</p>
-        </div>
-        <form action={localizeHref(locale, '/admin/users')} className="flex flex-wrap gap-2 p-3 sm:p-6">
-          <input name="q" defaultValue={q} maxLength={100} aria-label={t('users.google.searchLabel')} placeholder={t('users.google.searchPlaceholder')} className="min-h-11 min-w-0 w-full rounded border px-3 py-2 text-base sm:flex-1" />
-          <button type="submit" className="min-h-11 rounded border border-zinc-300 px-4 py-2 text-sm font-medium">{t('users.google.search')}</button>
-        </form>
-        {googleCustomers.length === 0 ? (
-          <p className="p-6 text-sm text-zinc-500">{t('users.google.empty')}</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <AdminResponsiveTable className="min-w-full divide-y divide-zinc-200">
-              <thead className="bg-zinc-50">
-                <tr>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-zinc-500">{t('users.columns.name')}</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-zinc-500">{t('users.columns.email')}</th>
-                  <th className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-zinc-500">{t('users.columns.action')}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-200">
-                {googleCustomers.map((user) => (
-                  <tr key={user.id}>
-                    <td data-primary data-label={t('users.columns.name')} className="px-6 py-4 text-sm font-medium text-zinc-900">{user.name || t('users.google.fallbackName')}</td>
-                    <td data-label={t('users.columns.email')} className="px-6 py-4 text-sm text-zinc-500">{user.email}</td>
-                    <td data-actions data-label={t('users.columns.action')} className="px-6 py-4 text-right">
-                      <form action={promoteGoogleUserToAdmin.bind(null, user.id)}>
-                        <button className="min-h-11 rounded-md bg-zinc-900 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-zinc-700">
-                          {t('users.google.makeAdmin')}
-                        </button>
-                      </form>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </AdminResponsiveTable>
-          </div>
-        )}
-      </div>
-      <Pagination path="/admin/users" page={page} hasMore={customerRows.length > 25} query={{ q, admins: String(adminPage) }} />
+      <Pagination path="/admin/users" page={adminPage} pageKey="admins" hasMore={adminRows.length > 25} query={{ q, page: String(page), ...(kind === 'ALL' ? {} : { kind }) }} />
+      <AdminCustomerList q={q} filter={kind} page={page} pageQuery={{ admins: String(adminPage) }} />
 
       <CustomerErasureSection query={searchText(query.erase)} />
     </div>

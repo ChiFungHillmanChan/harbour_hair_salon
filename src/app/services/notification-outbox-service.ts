@@ -9,11 +9,12 @@ import { isReminderWanted } from '@/app/lib/booking-constants';
 import { prepareAppointmentEmail, sendPreparedEmail, type AppointmentEmailKind, type AppointmentEmailOptions, type PreparedEmail } from './email-service';
 import { isRetiredCustomerEmailKind, isSalonEmailKind, RESCHEDULE_REQUEST_EMAIL_KINDS, type DepositOutcome, type EmailDeposit, type EmailPrice } from './email-content';
 import { recordedPrice } from './pricing/recorded-price';
+import { bookedTierDiscount, type EmailTierDiscount } from './email-tier';
 import { DEFAULT_LOCALE, isLocale, localeOrDefault, type Locale } from '@/i18n/config';
 
 type QueueDb = Pick<Prisma.TransactionClient, 'notificationDelivery' | 'appointment'> & Partial<Pick<Prisma.TransactionClient, 'contentTranslation' | 'siteSettings'>>;
 type NotificationAppointment = Pick<Appointment, 'id' | 'date' | 'priceAtBooking' | 'durationAtBooking' | 'notificationVersion' | 'notes'>
-  & Partial<Pick<Appointment, 'quoteJson' | 'notificationLocale' | 'serviceId' | 'consultationCreditPence'>> & {
+  & Partial<Pick<Appointment, 'quoteJson' | 'notificationLocale' | 'serviceId' | 'consultationCreditPence' | 'tierAtBooking' | 'tierDiscountPence'>> & {
   user: Pick<User, 'email' | 'name'> & Partial<Pick<User, 'phone'>>;
   stylist: Pick<Stylist, 'name'>;
   service: Pick<Service, 'name' | 'duration'> & Partial<Pick<Service, 'id' | 'price' | 'isConsultation' | 'isPatchTest'>>;
@@ -52,6 +53,8 @@ type SnapshotV3 = {
    */
   consultationCreditPence?: number | null;
   isConsultation?: boolean;
+  /** The customer tier discount frozen on the booking (email-tier.ts); absent before tiers. */
+  tierDiscount?: EmailTierDiscount | null;
 };
 type SnapshotV2 = Omit<SnapshotV3, 'schema' | 'deposit'> & { schema: 2 };
 type SnapshotV1 = { id: string; date: string; notes?: string | null; user: SnapshotV2['user']; stylist: SnapshotV2['stylist']; service: { name: string; price: number; duration: number } };
@@ -175,6 +178,8 @@ export async function enqueueAppointmentNotification(
     // Recorded beside the price, never inside it: the booking's own amount stays the treatment's.
     consultationCreditPence: emailCredit(appointment),
     isConsultation: Boolean(appointment.service.isConsultation || appointment.service.isPatchTest),
+    // Beside the price, never inside it, like the credit: the booking's own amount stays the list price.
+    tierDiscount: bookedTierDiscount(appointment),
   };
   // Saving a booking/cancellation must not depend on email configuration or rendering.
   const payload: NotificationPayload = {
