@@ -39,6 +39,7 @@ const bookingAccess = {
     TOO_MANY_ATTEMPTS: 'Too many wrong codes. Please ask for a new code.',
     EXPIRED: 'This code has expired or been replaced. Please ask for a new code.',
     SEND_RATE_LIMITED: 'Too many codes requested. Please try again in an hour.',
+    SEND_DAILY_LIMIT: 'You have asked for the most codes allowed today. Please use the button in the email we sent, or try again tomorrow.',
     TRY_RATE_LIMITED: 'Too many tries. Please wait 15 minutes and try again.',
     SEND_FAILED: 'We could not send the email. Please try again later, or call the salon to book.',
     CHECK_FAILED: 'We could not check the code just now. Please try again in a moment.',

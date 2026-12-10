@@ -1,6 +1,7 @@
 import 'server-only';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import type { MediaStorage } from '@/app/lib/media-storage';
+import { isUploadInFlight } from '@/app/lib/media-limits';
 
 // Deleting treatment photos and videos for good (plan §4, GDPR): when a
 // customer's data is erased (actions/admin-erasure.ts) and when the retention
@@ -40,20 +41,23 @@ export async function removeStoredObjects(storage: MediaStorage, keys: string[])
 
 export type CustomerMediaPurge =
   | { ok: true; keys: string[] }
-  | { ok: false; reason: 'STORAGE_NOT_CONFIGURED' | 'DELETE_FAILED'; failed: number; total: number };
+  | { ok: false; reason: 'STORAGE_NOT_CONFIGURED' | 'DELETE_FAILED' | 'UPLOAD_IN_PROGRESS'; failed: number; total: number };
 
 /**
  * Every stored file of the customer's treatment records, soft-deleted ones
  * included (their file may still be there), deleted from storage. Erasure runs
- * this first and refuses to go on unless every file is gone.
+ * this first and refuses to go on unless every file is gone. While an upload
+ * link is still live nothing is deleted: its file could arrive after the rows
+ * are gone (security review 2026-12-10), so staff retry a few minutes later.
  */
-export async function purgeCustomerMediaObjects(userId: string, deps: { db?: Db; storage?: MediaStorage | null } = {}): Promise<CustomerMediaPurge> {
+export async function purgeCustomerMediaObjects(userId: string, deps: { db?: Db; storage?: MediaStorage | null; now?: Date } = {}): Promise<CustomerMediaPurge> {
   const db = await database(deps.db);
   const records = await db.treatmentRecord.findMany({ where: { userId }, select: { id: true } });
   if (records.length === 0) return { ok: true, keys: [] };
-  const media = await db.treatmentMedia.findMany({ where: { recordId: { in: records.map((row) => row.id) } }, select: { storageKey: true } });
+  const media = await db.treatmentMedia.findMany({ where: { recordId: { in: records.map((row) => row.id) } }, select: { storageKey: true, status: true, deletedAt: true, createdAt: true } });
   const keys = media.map((row) => row.storageKey);
   if (keys.length === 0) return { ok: true, keys };
+  if (media.some((row) => isUploadInFlight(row, deps.now))) return { ok: false, reason: 'UPLOAD_IN_PROGRESS', failed: 0, total: keys.length };
   const storage = await storageOrDefault(deps.storage);
   if (!storage) return { ok: false, reason: 'STORAGE_NOT_CONFIGURED', failed: keys.length, total: keys.length };
   const { failed } = await removeStoredObjects(storage, keys);

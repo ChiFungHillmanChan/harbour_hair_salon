@@ -35,6 +35,7 @@ const bookingAccess: Localized<Messages['bookingAccess']> = {
     TOO_MANY_ATTEMPTS: '錯誤次數太多，請索取新的確認碼。',
     EXPIRED: '此確認碼已失效或已被新的取代，請索取新的確認碼。',
     SEND_RATE_LIMITED: '索取確認碼的次數太多，請一小時後再試。',
+    SEND_DAILY_LIMIT: '你今日索取確認碼的次數已達上限。請按我們寄出的電郵內的按鈕，或明天再試。',
     TRY_RATE_LIMITED: '嘗試次數太多，請 15 分鐘後再試。',
     SEND_FAILED: '暫時未能寄出電郵，請稍後再試，或致電髮廊預約。',
     CHECK_FAILED: '暫時未能核對確認碼，請稍後再試。',

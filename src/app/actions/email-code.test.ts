@@ -10,8 +10,8 @@ const t = translator('en-GB', 'bookingAccess');
  * The booking panel's code actions with everything around them stubbed.
  * `signedIn: false`: verifySession redirects, as it does for a signed-out caller.
  */
-function fixture(options: { signedIn?: boolean; verified?: boolean; allowed?: (prefix: string) => boolean; outcome?: Outcome; sendFails?: boolean } = {}) {
-  const calls = { reads: 0, issued: 0, redeemed: [] as string[], sent: [] as { email: string; options: unknown }[], limiter: [] as string[] };
+function fixture(options: { signedIn?: boolean; verified?: boolean; allowed?: (prefix: string) => boolean; outcome?: Outcome; sendFails?: boolean; budgetSpent?: boolean } = {}) {
+  const calls = { reads: 0, issued: 0, withdrawn: 0, redeemed: [] as string[], sent: [] as { email: string; options: unknown }[], limiter: [] as string[] };
   const actions = loadServerModule<typeof import('./email-code')>('src/app/actions/email-code.ts', {
     '@/app/lib/session': {
       verifySession: async () => {
@@ -29,7 +29,8 @@ function fixture(options: { signedIn?: boolean; verified?: boolean; allowed?: (p
       emailSendDailyLimiter: { check: async () => options.allowed?.('daily') ?? true },
     },
     '@/app/services/email-verification-code': {
-      issueEmailVerificationCode: async () => { calls.issued++; return '042137'; },
+      issueEmailVerificationCode: async () => { calls.issued++; return options.budgetSpent ? null : '042137'; },
+      withdrawEmailVerificationCode: async () => { calls.withdrawn++; },
       redeemEmailVerificationCode: async (_db: unknown, _account: unknown, code: string) => { calls.redeemed.push(code); return options.outcome ?? { kind: 'VERIFIED' }; },
     },
     '@/app/services/email-service': {
@@ -83,6 +84,13 @@ test('sending is rate-limited, and a confirmed account is sent nothing', async (
   assert.equal(done.calls.issued, 0);
   const failing = fixture({ sendFails: true });
   assert.deepEqual(await failing.send(), { status: 'error', message: t('code.SEND_FAILED') });
+  assert.equal(failing.calls.withdrawn, 1, 'a code nobody received is withdrawn, so it cannot be guessed');
+});
+
+test('past the daily code budget nothing is emailed, and the customer is pointed at the link', async () => {
+  const f = fixture({ budgetSpent: true });
+  assert.deepEqual(await f.send(), { status: 'error', message: t('code.SEND_DAILY_LIMIT') });
+  assert.deepEqual([f.calls.issued, f.calls.sent.length, f.calls.withdrawn], [1, 0, 0]);
 });
 
 test('a typed code is checked once it looks like one, within the attempt limits', async () => {

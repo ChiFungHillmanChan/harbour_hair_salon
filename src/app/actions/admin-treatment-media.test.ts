@@ -4,7 +4,7 @@ import { loadServerModule } from '../../test/load-server-module';
 import { matchesWhere } from '../../test/prisma-where';
 import { translator } from '../../i18n/messages';
 import { erasedEmailFor } from '../lib/customer-erasure';
-import { MAX_PHOTO_BYTES, MAX_VIDEO_BYTES } from '../lib/media-limits';
+import { MAX_PHOTO_BYTES, MAX_VIDEO_BYTES, UPLOAD_IN_FLIGHT_MS } from '../lib/media-limits';
 import type { MediaStorage, StoredObject } from '../lib/media-storage';
 
 // Treatment photos/videos (actions/admin-treatment-media.ts): staff only,
@@ -40,7 +40,7 @@ function fixture(options: { role?: string; consent?: boolean; storage?: 'none' |
       },
     },
     treatmentMedia: {
-      create: async ({ data }: { data: Row }) => { const row = { ...data, id: `media-${media.length + 1}`, deletedAt: null }; media.push(row); order.push('row.create'); return { id: row.id }; },
+      create: async ({ data }: { data: Row }) => { const row = { ...data, id: `media-${media.length + 1}`, deletedAt: null, createdAt: new Date() }; media.push(row); order.push('row.create'); return { id: row.id }; },
       findUnique: async ({ where }: { where: { id: string } }) => { const row = media.find((item) => item.id === where.id); return row ? withRecord(row) : null; },
       updateMany: async ({ where, data }: { where: Record<string, unknown>; data: Row }) => {
         const hit = media.filter((row) => matchesWhere(row, where));
@@ -173,6 +173,35 @@ test('delete: storage first, then the row is marked deleted and audited; a stora
   const failing = fixture({ removeFails: true });
   const again = await failing.actions.startMediaUpload(photo);
   assert.ok(again.success);
+  failing.media[0].createdAt = new Date(Date.now() - UPLOAD_IN_FLIGHT_MS - 1);
   assert.deepEqual(await failing.actions.deleteTreatmentMedia(again.mediaId), refusal('DELETE_FAILED'));
   assert.equal(failing.media[0].deletedAt, null, 'the row stays visible so staff can try again');
+});
+
+test('an upload whose link still works cannot be deleted yet: its file could land after the row is gone', async () => {
+  const world = fixture();
+  const started = await world.actions.startMediaUpload(photo);
+  assert.ok(started.success);
+  assert.deepEqual(await world.actions.deleteTreatmentMedia(started.mediaId), refusal('UPLOAD_IN_PROGRESS'));
+  assert.equal(world.storageCalls.some((call) => call.startsWith('remove:')), false, 'nothing deleted');
+  assert.equal(world.media[0].deletedAt, null);
+
+  world.media[0].createdAt = new Date(Date.now() - UPLOAD_IN_FLIGHT_MS - 1);
+  assert.deepEqual(await world.actions.deleteTreatmentMedia(started.mediaId), { success: true }, 'once the link has expired');
+});
+
+test('a file that arrives for a deleted row, or an erased customer, is removed from storage when the browser confirms it', async () => {
+  const world = fixture();
+  const started = await world.actions.startMediaUpload(photo);
+  assert.ok(started.success);
+  world.media[0].deletedAt = new Date();
+  assert.deepEqual(await world.actions.confirmMediaUpload(started.mediaId), refusal('NOT_FOUND'));
+  assert.ok(world.storageCalls.includes(`remove:${world.media[0].storageKey}`));
+
+  const erased = fixture();
+  const late = await erased.actions.startMediaUpload(photo);
+  assert.ok(late.success);
+  erased.users[0].email = erasedEmailFor('amy');
+  assert.deepEqual(await erased.actions.confirmMediaUpload(late.mediaId), refusal('NOT_FOUND'));
+  assert.ok(erased.storageCalls.includes(`remove:${erased.media[0].storageKey}`));
 });
