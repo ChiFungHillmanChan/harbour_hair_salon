@@ -2,6 +2,7 @@ import SocialLinks from '@/components/layout/SocialLinks';
 import { getSiteSettings } from '@/app/services/site-settings-service';
 import { getT } from '@/i18n/server';
 import Link from '@/i18n/link';
+import { SHOW_MARKETPLACE_BOOKING_LINKS } from './marketplace-buttons';
 
 export default async function VisitFollowBlock() {
   const [settings, t, tl] = await Promise.all([getSiteSettings(), getT('home'), getT('local')]);
@@ -19,7 +20,7 @@ export default async function VisitFollowBlock() {
           <Link href="/hair-salon-leeds-city-centre" className="inline-flex min-h-11 items-center border border-zinc-900 px-4 py-2.5 sm:px-6 sm:py-3 text-sm font-semibold hover:bg-zinc-900 hover:text-white transition-colors">
             {tl('links.guide')}
           </Link>
-          {settings.treatwellUrl && (
+          {SHOW_MARKETPLACE_BOOKING_LINKS && settings.treatwellUrl && (
             <a
               href={settings.treatwellUrl}
               target="_blank"

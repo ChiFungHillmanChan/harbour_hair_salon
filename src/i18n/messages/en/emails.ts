@@ -248,6 +248,10 @@ const emails = {
     title: 'Confirm your email address',
     intro: 'Thank you for creating a Harbour Hair Salon account. Please confirm that this is your email address so you can book appointments online.',
     cta: 'Confirm email address',
+    /** Since 2026-12-10 registration also sends a 6-digit code (plan §5 A0). */
+    introWithCode: 'Thank you for creating a Harbour Hair Salon account. Enter this code on the booking page, or press the button below. Either one confirms your email address and takes you back to your booking.',
+    codeTitle: 'Your confirmation code',
+    codeExpiry: 'The code expires in {minutes} minutes. A newer code replaces this one.',
     expiry: 'This link expires in {hours} hours.',
     ignore: 'If you did not create an account with us, you can ignore this email.',
   },

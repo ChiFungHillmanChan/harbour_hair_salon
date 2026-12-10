@@ -30,6 +30,14 @@ import { useDraftState, clearDraft } from '@/i18n/draft-store';
 import { CONTACT_PHONE_MAX_LENGTH, normalizeContactPhone } from '@/app/lib/phone';
 import { formatCalendarDay } from '@/i18n/dates';
 import { Duration, OptionLabel, PriceFinePrint, SurchargeBreakdown, useCategoryLabel, useFormatPrice, useFormatServicePrice } from '@/components/pricing/PriceParts';
+import { BookingAccountGate } from './BookingAccountGate';
+import { needsAccountStep, type BookingAccount } from './booking-account';
+import { NearestTimes } from './NearestTimes';
+import { nearestFreeTimes } from './nearest-times';
+import { useWizardUrlState } from './useWizardUrlState';
+import { parseWizardQuery, wizardQueryParams, type WizardSelection } from './wizard-url-state';
+import { bookingStripDays, wizardQueryRules } from './wizard-query-rules';
+import { localizeHref } from '@/i18n/paths';
 
 // Services reach the browser through the public select, so this type must
 // stay narrower than the full Service row (see app/services/public-service-select.ts).
@@ -61,6 +69,14 @@ interface BookingWizardProps {
   customerPhone?: string | null;
   /** Hours the salon has to answer a request before it lapses (SiteSettings.pendingResponseHours, 2026-12-10). */
   replyHours?: number;
+  /**
+   * Guest booking (plan §5 A0, 2026-12-10): null = signed out, so the confirm
+   * step asks them to sign in; `verified: false` asks for the emailed code.
+   * Omitted: the account may book (older callers).
+   */
+  account?: BookingAccount;
+  /** The choices /book read from its URL, already checked against the catalogue (wizard-url-state.ts). */
+  initial?: WizardSelection | null;
 }
 
 const STEPS: Step[] = ['SERVICE', 'STYLIST', 'DATE', 'CONFIRM'];
@@ -72,7 +88,7 @@ const isRoutingTarget = (service: ClientService) => service.isConsultation || se
 /** Can be picked in the wizard: bookable, or a consultation-routed service whose price is shown. */
 const isSelectable = (service: ClientService) => service.isBookable || service.requiresConsultation;
 
-export function BookingWizard({ services, offerings, categories, stylists, closedContact, payment = NO_PAYMENT, customerPhone = null, replyHours = PENDING_RESPONSE_HOURS_DEFAULT }: BookingWizardProps) {
+export function BookingWizard({ services, offerings, categories, stylists, closedContact, payment = NO_PAYMENT, customerPhone = null, replyHours = PENDING_RESPONSE_HOURS_DEFAULT, account, initial = null }: BookingWizardProps) {
   const t = useT('booking');
   const tp = useT('pricing');
   const tc = useT('common');
@@ -82,17 +98,22 @@ export function BookingWizard({ services, offerings, categories, stylists, close
   const formatServicePrice = useFormatServicePrice();
   const categoryLabel = useCategoryLabel();
 
+  // The choices in the URL (/book?service=…&step=…, plan §5 A0), checked
+  // once more against this browser's date strip; a stale value drops back a step.
+  const queryRules = useMemo(() => wizardQueryRules({ services, stylistIds: stylists.map((stylist) => stylist.id), isDate: (day) => bookingStripDays().includes(day) }), [services, stylists]);
+  const [start] = useState(() => (initial ? parseWizardQuery(new URLSearchParams(wizardQueryParams(initial)), queryRules) : null));
+
   // Everything the customer has chosen survives a language switch (in memory
   // only — see i18n/draft-store.ts). Server lookups (slots, colour gate) are
   // simply fetched again for the restored selection.
-  const [step, setStep] = useDraftState<Step>(`${DRAFT}:step`, 'SERVICE');
-  const [selectedServiceId, setSelectedServiceId] = useDraftState<string | null>(`${DRAFT}:service`, null);
-  const [selectedStylistId, setSelectedStylistId] = useDraftState<string | null>(`${DRAFT}:stylist`, null);
-  const [selectedDay, setSelectedDay] = useDraftState<string>(`${DRAFT}:day`, () => format(startOfToday(), 'yyyy-MM-dd'));
-  const [selectedTime, setSelectedTime] = useDraftState<string | null>(`${DRAFT}:time`, null);
+  const [step, setStep] = useDraftState<Step>(`${DRAFT}:step`, () => start?.step ?? 'SERVICE');
+  const [selectedServiceId, setSelectedServiceId] = useDraftState<string | null>(`${DRAFT}:service`, () => start?.serviceId ?? null);
+  const [selectedStylistId, setSelectedStylistId] = useDraftState<string | null>(`${DRAFT}:stylist`, () => start?.stylistId ?? null);
+  const [selectedDay, setSelectedDay] = useDraftState<string>(`${DRAFT}:day`, () => start?.date ?? format(startOfToday(), 'yyyy-MM-dd'));
+  const [selectedTime, setSelectedTime] = useDraftState<string | null>(`${DRAFT}:time`, () => start?.time ?? null);
   // Set when the customer picked a consultation-gated service. Holds the ORIGINAL
   // service so we can label the consultation and record intent on submit.
-  const [consultationOriginId, setConsultationOriginId] = useDraftState<string | null>(`${DRAFT}:origin`, null);
+  const [consultationOriginId, setConsultationOriginId] = useDraftState<string | null>(`${DRAFT}:origin`, () => start?.originId ?? null);
   // The gate panel for the service the customer just clicked (before they confirm).
   const [pendingGateId, setPendingGateId] = useDraftState<string | null>(`${DRAFT}:gate`, null);
   const [openOfferingId, setOpenOfferingId] = useDraftState<string | null>(`${DRAFT}:offering`, null);
@@ -123,6 +144,35 @@ export function BookingWizard({ services, offerings, categories, stylists, close
   // A newer price the server returned instead of booking: the customer must
   // see it and confirm again. Keyed by service so a different choice drops it.
   const [repricedQuote, setRepricedQuote] = useDraftState<ClientQuote | null>(`${DRAFT}:reprice`, null);
+
+  // The choices live in the URL too, so every sign-in route comes back to
+  // them (wizard-url-state.ts, plan §5 A0); a bare /book in the same tab
+  // restores them from sessionStorage.
+  const selection: WizardSelection = {
+    serviceId: selectedServiceId, originId: consultationOriginId, stylistId: selectedStylistId,
+    date: selectedStylistId ? selectedDay : null, time: selectedTime, step,
+  };
+  useWizardUrlState(selection, {
+    done: isSubmitted,
+    parse: (query) => parseWizardQuery(query, queryRules),
+    restore: (restored) => {
+      setSelectedServiceId(restored.serviceId);
+      setConsultationOriginId(restored.originId);
+      setSelectedStylistId(restored.stylistId);
+      if (restored.date) setSelectedDay(restored.date);
+      setSelectedTime(restored.time);
+      setStep(restored.step);
+    },
+  });
+  // Where sign-in, a Google round trip or the emailed link bring the customer back to.
+  const returnPath = `${localizeHref(locale, '/book')}?${new URLSearchParams(wizardQueryParams({ ...selection, step: 'CONFIRM' }))}`;
+  const needsAccount = needsAccountStep(account);
+  // A customer who just signed in or confirmed their email inside the wizard:
+  // the account's saved phone fills the contact number left empty while signed out.
+  useEffect(() => {
+    if (customerPhone && !contactPhone.trim()) setContactPhone(customerPhone);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [customerPhone]);
 
   const [bookingDays, setBookingDays] = useState<BookingDay[]>([]);
   // Separate from isLoading (the submit button): a reload after a refused
@@ -223,6 +273,7 @@ export function BookingWizard({ services, offerings, categories, stylists, close
 
   // One request per stylist/service fills the whole date strip and every day's
   // times; changing the day is then instant and costs no extra database work.
+  const accountState = account === undefined ? 'account' : account === null ? 'guest' : account.verified ? 'verified' : 'unverified';
   useEffect(() => {
     if (selectedStylist && selectedService) {
       let cancelled = false;
@@ -268,15 +319,21 @@ export function BookingWizard({ services, offerings, categories, stylists, close
     }
     // selectedStylist is derived from its id each render; the id is the dependency.
     // The day is deliberately not one: every day arrives in the same response.
+    // accountState: signing in or confirming the email inside the wizard reads
+    // the fortnight again, live, so a time that went meanwhile is caught here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedStylistId, selectedService, days, daysVersion]);
+  }, [selectedStylistId, selectedService, days, daysVersion, accountState]);
 
   const dayInfo = bookingDays.find((day) => day.date === dayString) ?? null;
+  // The time a returning customer had chosen went: the nearest free ones instead (plan §5 A0 point 5).
+  const nearestTimes = lostTime ? nearestFreeTimes(bookingDays, lostTime.day, lostTime.time) : [];
   const isUnavailable = (day: string) => bookingDays.find((entry) => entry.date === day)?.status === 'UNAVAILABLE';
 
   // Check colour patch-test eligibility whenever a colour service + date is selected
+  // Signed out, there is no history to check: it is checked once they sign in.
+  const signedOut = account === null;
   useEffect(() => {
-    if (!selectedService || !selectedService.requiresPatchTest) {
+    if (!selectedService || !selectedService.requiresPatchTest || signedOut) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- resets gate when service changes; new rule from eslint-config-next 16.2.10, pre-existing pattern
       setColourGate(null);
       return;
@@ -292,7 +349,7 @@ export function BookingWizard({ services, offerings, categories, stylists, close
     return () => {
       cancelled = true;
     };
-  }, [selectedService, dayString]);
+  }, [selectedService, dayString, signedOut]);
 
   // Read whenever the review step opens, and again after a price change
   // (quoteVersion). While a new answer loads, the last one for the same
@@ -867,6 +924,11 @@ export function BookingWizard({ services, offerings, categories, stylists, close
                 {t('date.timeTaken', { time: lostTime.time, date: dayLabel(lostTime.day, { weekday: 'long', day: 'numeric', month: 'long' }) })}
               </p>
               {lostTime.card && <p className="mt-1">{t('date.timeTakenCard')}</p>}
+              <NearestTimes
+                options={nearestTimes}
+                dayLabel={(day) => dayLabel(day, { weekday: 'short', day: 'numeric', month: 'short' })}
+                onChoose={(choice) => { setLostTime(null); setSelectedDay(choice.date); setSelectedTime(choice.time); setStep('CONFIRM'); }}
+              />
             </div>
           )}
           <div className="flex min-w-0 flex-col lg:flex-row gap-5 sm:gap-8 mb-5 sm:mb-8">
@@ -1011,6 +1073,8 @@ export function BookingWizard({ services, offerings, categories, stylists, close
             </dl>
           </div>
 
+          {/* Signed out, or the email not yet confirmed: the account panel below the form asks for that first. */}
+          {!needsAccount && (<>
           <div>
             <label htmlFor="booking-phone" className="block text-sm font-medium text-zinc-900 mb-2">{t('confirm.phoneLabel')}</label>
             <input
@@ -1095,7 +1159,21 @@ export function BookingWizard({ services, offerings, categories, stylists, close
                  : activeQuote ? t('confirm.confirmNewPrice') : t('confirm.confirmBooking')}
              </button>
           </div>
+          </>)}
         </form>
+      )}
+
+      {/* Outside the request form: the panel holds forms of its own (plan §5 A0). */}
+      {step === 'CONFIRM' && selectedService && needsAccount && (
+        <div className="mt-5 sm:mt-8 space-y-4">
+          <BookingAccountGate account={account ?? null} returnPath={returnPath} />
+          <button type="button" onClick={() => setStep('DATE')} className="min-h-11 text-sm font-medium text-zinc-600 hover:text-zinc-900 flex items-center gap-1">
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+            </svg>
+            {tc('actions.back')}
+          </button>
+        </div>
       )}
     </div>
   );

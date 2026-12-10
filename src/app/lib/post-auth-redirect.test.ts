@@ -28,3 +28,22 @@ test('no language move can turn a target into an absolute or protocol-relative U
     }
   }
 });
+
+test('the booking wizard comes back with every choice in its query, in the sign-in page\'s language', () => {
+  const query = '?service=svc_1&stylist=any&date=2026-12-14&time=10%3A30&step=confirm';
+  assert.equal(postSignInPath('en-GB', `/book${query}`), `/book${query}`);
+  assert.equal(postSignInPath('zh-HK', `/book${query}`), `/zh-hk/book${query}`);
+  assert.equal(postSignInPath('en-GB', `/zh-hk/book${query}`), `/book${query}`);
+  assert.equal(postSignInPath('en-GB', `/book${query}`, 'ADMIN'), '/admin', 'administrators still open the admin panel');
+});
+
+test('encoded tricks never survive the language move either', () => {
+  for (const locale of ['en-GB', 'zh-HK'] as const) {
+    for (const hostile of ['%2F%2Fevil.example', '/%2F%2Fevil.example', '/zh-hk/%2F%2Fevil.example', '/%5Cevil.example', '/zh-hk/%5cevil.example']) {
+      const target = postSignInPath(locale, hostile);
+      const decoded = decodeURIComponent(target);
+      assert.ok(target.startsWith('/') && !decoded.startsWith('//') && !decoded.startsWith('/\\'), `${locale} ${hostile} → ${target}`);
+      assert.equal(new URL(target, 'https://www.harbourhair.co.uk').origin, 'https://www.harbourhair.co.uk', `${locale} ${hostile} → ${target}`);
+    }
+  }
+});

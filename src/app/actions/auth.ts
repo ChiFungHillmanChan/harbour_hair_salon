@@ -14,6 +14,7 @@ import { decideRegistration } from '@/app/lib/register-gate';
 import { appendAuditEvent } from '@/app/lib/audit';
 import { after } from 'next/server';
 import { sendEmailVerification } from '@/app/services/email-service';
+import { issueEmailVerificationCode } from '@/app/services/email-verification-code';
 import { getActionT } from '@/i18n/request';
 
 function getClientIp(headersList: Headers): string {
@@ -48,6 +49,16 @@ const registerSchema = z.object({
 });
 
 type AuthT = Awaited<ReturnType<typeof getActionT<'auth'>>>;
+
+/**
+ * The booking page's own sign-in panel (plan §5 A0, 2026-12-10) posts the
+ * same forms with `inline=1`: the account is signed in exactly as on the
+ * sign-in page, but instead of a redirect the panel is told where the customer
+ * belongs. `stay`: they continue on the page they are on (an administrator
+ * never does — they still open the admin panel).
+ */
+export type InlineAuthSuccess = { ok: true; redirectTo: string; stay: boolean; error?: undefined };
+const isInline = (formData: FormData) => formData.get('inline') === '1';
 
 function issueText(t: AuthT, issues: { message: string }[]) {
   return t.dynamic(`errors.${issues[0]?.message}`, undefined, t('errors.INVALID_INPUT'));
@@ -99,6 +110,7 @@ export async function login(prevState: unknown, formData: FormData) {
   // Password is the only factor. The session is marked verified so nothing
   // downstream can refuse an admin for a second factor that is never asked for.
   await createSession(user.id, user.role, user.sessionVersion, true);
+  if (isInline(formData)) return { ok: true, redirectTo, stay: user.role !== 'ADMIN' } satisfies InlineAuthSuccess;
   redirect(redirectTo);
 }
 
@@ -173,13 +185,23 @@ export async function register(prevState: unknown, formData: FormData) {
   await createSession(user.id, user.role, user.sessionVersion);
   // Booking needs a proven address (lib/email-verification.ts). Sent after the
   // response so a slow provider never holds up sign-up; the booking page can
-  // send another.
+  // send another. Since 2026-12-10 the email carries a 6-digit code for the
+  // booking page's panel as well as the link, and the link continues on the
+  // page the customer registered from (plan §5 A0).
   after(async () => {
+    let code: string | undefined;
     try {
-      await sendEmailVerification(user, t.locale);
+      code = await issueEmailVerificationCode(prisma, user);
+    } catch (error) {
+      // The link alone still confirms the address; the panel can send a code.
+      console.error('Verification code failed:', error);
+    }
+    try {
+      await sendEmailVerification(user, t.locale, { code, returnPath: redirectTo });
     } catch (error) {
       console.error('Verification email failed:', error);
     }
   });
+  if (isInline(formData)) return { ok: true, redirectTo, stay: true } satisfies InlineAuthSuccess;
   redirect(redirectTo);
 }

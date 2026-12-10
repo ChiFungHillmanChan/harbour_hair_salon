@@ -25,8 +25,14 @@ const STYLIST = { id: 'lox', name: 'Lox', role: 'Stylist', imageUrl: null, trans
  * (keyed like `booking-wizard:<name>`, by <name>) and every draft setter call
  * is recorded. Effects never run, so nothing is fetched.
  */
+const AccountGate = () => null;
+const NearestTimes = () => null;
+/** What the wizard handed its URL-state hook on each render. */
+let urlState: { selection: unknown; options: unknown }[] = [];
+
 function loadWizard(draft: Record<string, unknown>, submitBooking: (input: unknown) => Promise<unknown> = async () => ({ success: true }), extraProps: Record<string, unknown> = {}) {
   const sets: Record<string, unknown[]> = {};
+  urlState = [];
   const initial = (value: unknown) => (typeof value === 'function' ? (value as () => unknown)() : value);
   const wizard = loadServerModule<typeof import('./BookingWizard')>('src/components/booking/BookingWizard.tsx', {
     react: {
@@ -51,6 +57,9 @@ function loadWizard(draft: Record<string, unknown>, submitBooking: (input: unkno
     './BookingClosedNotice': { BookingClosedNotice: () => null },
     './DepositCardForm': { DepositCardForm: () => null },
     './DepositSummary': { DepositRows: () => null, DepositTerms: () => null, PaymentUnavailableNotice: () => null },
+    './BookingAccountGate': { BookingAccountGate: AccountGate },
+    './NearestTimes': { NearestTimes },
+    './useWizardUrlState': { useWizardUrlState: (selection: unknown, options: unknown) => { urlState.push({ selection, options }); } },
     '@/components/pricing/PriceParts': {
       Duration: () => null, OptionLabel: () => null, PriceFinePrint: () => null, SurchargeBreakdown: () => null,
       useCategoryLabel: () => (category: string) => category, useFormatPrice: () => (pence: number) => `£${(pence / 100).toFixed(2)}`,
@@ -183,7 +192,7 @@ const booking = translator('en-GB', 'booking');
 type Answer = Record<string, unknown> | Error;
 type Submitted = { expectedDepositPence?: number; paymentToken?: string; attemptKey?: string; expectedQuote?: { tier?: string } };
 
-function mountWizard(options: { draft: Record<string, unknown>; preview?: unknown; answers?: Answer[] }) {
+function mountWizard(options: { draft: Record<string, unknown>; preview?: unknown; answers?: Answer[]; props?: Record<string, unknown> }) {
   const slots: unknown[] = [];
   const setters: ((next: unknown) => void)[] = [];
   const memos: { deps: unknown[]; value: unknown }[] = [];
@@ -261,16 +270,21 @@ function mountWizard(options: { draft: Record<string, unknown>; preview?: unknow
     './DepositCardForm': { DepositCardForm },
     './DepositSummary': { DepositRows, DepositTerms, PaymentUnavailableNotice },
     './TierPriceRows': { TierPriceRows, TierNoDepositNotice },
+    './BookingAccountGate': { BookingAccountGate: AccountGate },
+    './NearestTimes': { NearestTimes },
+    './useWizardUrlState': { useWizardUrlState: (selection: unknown) => { urlSelections.push(selection); } },
     '@/components/pricing/PriceParts': {
       Duration: () => null, OptionLabel: () => null, PriceFinePrint: () => null, SurchargeBreakdown: () => null,
       useCategoryLabel: () => (category: string) => category, useFormatPrice: () => (pence: number) => `£${(pence / 100).toFixed(2)}`,
       useFormatServicePrice: () => (service: { amountPence: number }) => `£${(service.amountPence / 100).toFixed(2)}`,
     },
   });
-  const props = {
+  const urlSelections: unknown[] = [];
+  let props: Record<string, unknown> = {
     services: [SERVICE], offerings: [], categories: [], stylists: [STYLIST], closedContact: { phone: '0113 496 0000', marketplaces: [] },
     payment: { square: SQUARE, payer: { name: 'Ada Lovelace', email: 'ada@example.test' } },
     customerPhone: '07700 900123',
+    ...options.props,
   };
   let tree: unknown = null;
   async function settle(): Promise<unknown> {
@@ -309,6 +323,10 @@ function mountWizard(options: { draft: Record<string, unknown>; preview?: unknow
     draft,
     /** What the next fortnight read answers. */
     setDays(next: unknown[]) { days = next; },
+    /** The page re-rendered with new props (e.g. router.refresh after signing in). */
+    setProps(next: Record<string, unknown>) { props = { ...props, ...next }; },
+    /** The selection the wizard last mirrored into its URL. */
+    get urlSelection() { return urlSelections.at(-1); },
   };
 }
 
@@ -624,4 +642,72 @@ test('a close customer is told no deposit is needed: no card form, and the reque
   assert.equal(wizard.submissions[0].expectedQuote?.tier, 'CLOSE');
   assert.equal(wizard.submissions[0].paymentToken, undefined);
   assert.equal(wizard.submissions[0].expectedDepositPence, 0);
+});
+
+// --- Guest booking (plan §5 A0, owner decision 2026-12-10) -------------------
+
+const GUEST = { account: null, customerPhone: null, payment: { square: SQUARE, payer: { name: null, email: null } } };
+
+test('a signed-out visitor reaches the confirm step and is asked to sign in there, with no way to send a request', async () => {
+  const wizard = mountWizard({ draft: CONFIRM, props: GUEST });
+  const tree = await wizard.settle();
+  const [gate] = elements(tree).filter((node) => node.type === AccountGate);
+  assert.ok(gate, 'the account panel is shown');
+  assert.equal(gate.props.account, null);
+  assert.equal(gate.props.returnPath, `/book?service=service-1&stylist=lox&date=${DAY}&time=11%3A00&step=confirm`,
+    'sign-in comes back to exactly this step and these choices');
+  assert.equal(elements(tree).find((node) => node.type === 'input' && node.props.type === 'tel'), undefined, 'no request form yet');
+  assert.equal(elements(tree).find((node) => node.type === 'button' && node.props.type === 'submit'), undefined);
+  assert.ok(text(tree).includes('Cut'), 'the summary of the choices is still shown');
+  assert.deepEqual(wizard.previews, ['service-1'], 'the price and deposit preview is public');
+  assert.deepEqual(wizard.submissions, []);
+});
+
+test('the wizard mirrors its choices for the URL, and an unconfirmed account sees the code panel', async () => {
+  const wizard = mountWizard({ draft: CONFIRM, props: { ...GUEST, account: { email: 'ada@example.test', verified: false } } });
+  const tree = await wizard.settle();
+  assert.deepEqual(wizard.urlSelection, { serviceId: 'service-1', originId: null, stylistId: 'lox', date: DAY, time: TIME, step: 'CONFIRM' });
+  const [gate] = elements(tree).filter((node) => node.type === AccountGate);
+  assert.deepEqual(gate.props.account, { email: 'ada@example.test', verified: false });
+});
+
+test('signing in inside the wizard keeps every choice, re-checks the time live and fills the saved phone', async () => {
+  const wizard = mountWizard({ draft: CONFIRM, props: GUEST });
+  await wizard.settle();
+  const before = wizard.daysCalls;
+  // router.refresh() after the inline sign-in: same mounted wizard, new props.
+  wizard.setProps({ account: { email: 'ada@example.test', verified: true }, customerPhone: '07700 900123', payment: { square: SQUARE, payer: { name: 'Ada Lovelace', email: 'ada@example.test' } } });
+  const tree = await wizard.settle();
+  assert.ok(wizard.daysCalls > before, 'the fortnight is read again for the signed-in account');
+  assert.deepEqual([wizard.draft.step, wizard.draft.service, wizard.draft.stylist, wizard.draft.day, wizard.draft.time], ['CONFIRM', 'service-1', 'lox', DAY, TIME]);
+  assert.equal(elements(tree).find((node) => node.type === AccountGate), undefined, 'the panel is gone');
+  assert.equal(elements(tree).find((node) => node.type === 'input' && node.props.type === 'tel')?.props.value, '07700 900123');
+  assert.ok(submitButton(tree), 'and the request can be sent');
+});
+
+test('a time that went while signing in: back to the times with the nearest free ones offered', async () => {
+  const wizard = mountWizard({ draft: CONFIRM, props: GUEST });
+  await wizard.settle();
+  wizard.setDays([{ date: DAY, status: 'OPEN', hours: { start: '09:00', end: '18:00' }, slots: [
+    { time: '09:00', available: true }, { time: '10:00', available: true }, { time: TIME, available: false }, { time: '12:30', available: true }, { time: '16:00', available: true },
+  ] }]);
+  wizard.setProps({ account: { email: 'ada@example.test', verified: true } });
+  let tree = await wizard.settle();
+  assert.deepEqual([wizard.draft.step, wizard.draft.time, wizard.draft.service, wizard.draft.stylist], ['DATE', null, 'service-1', 'lox'], 'other choices kept');
+  const [nearest] = elements(tree).filter((node) => node.type === NearestTimes);
+  assert.deepEqual(nearest.props.options, [{ date: DAY, time: '09:00' }, { date: DAY, time: '10:00' }, { date: DAY, time: '12:30' }]);
+  (nearest.props.onChoose as (choice: { date: string; time: string }) => void)({ date: DAY, time: '12:30' });
+  tree = await wizard.settle();
+  assert.deepEqual([wizard.draft.step, wizard.draft.time], ['CONFIRM', '12:30'], 'one tap back to the confirm step');
+});
+
+test('the URL choices /book read are checked again against this browser\'s date strip', () => {
+  const today = new Date();
+  const day = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  const valid = loadWizard({}, undefined, { initial: { serviceId: 'service-1', originId: null, stylistId: 'lox', date: day, time: '15:00', step: 'CONFIRM' } });
+  valid.render();
+  assert.deepEqual(urlState.at(-1)?.selection, { serviceId: 'service-1', originId: null, stylistId: 'lox', date: day, time: '15:00', step: 'CONFIRM' });
+  const stale = loadWizard({}, undefined, { initial: { serviceId: 'service-1', originId: null, stylistId: 'lox', date: '2001-01-01', time: '15:00', step: 'CONFIRM' } });
+  stale.render();
+  assert.deepEqual((urlState.at(-1)?.selection as { step: string }).step, 'DATE', 'a day outside the strip drops back to the times');
 });

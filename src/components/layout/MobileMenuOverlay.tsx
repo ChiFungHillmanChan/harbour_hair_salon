@@ -1,6 +1,7 @@
 'use client';
 
 import Link from '@/i18n/link';
+import { SignInLink } from './SignInLink';
 import { useT } from '@/i18n/client';
 import { LanguageSwitcher } from '@/i18n/LanguageSwitcher';
 import { useEffect, useRef } from 'react';
@@ -151,13 +152,12 @@ export default function MobileMenuOverlay({ isOpen, onClose, role, onSignOut, ha
               </button>
             </>
           ) : (
-            <Link
-              href="/auth/signin"
+            <SignInLink
               className="text-zinc-400 hover:text-white text-xl tracking-wide transition-colors"
               onClick={onClose}
             >
               {t('nav.signIn')}
-            </Link>
+            </SignInLink>
           )}
         </nav>
         

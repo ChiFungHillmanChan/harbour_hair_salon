@@ -20,6 +20,7 @@ import {
 } from './email-content';
 import { emailVerificationContent } from './email-content';
 import { createEmailVerificationToken, EMAIL_VERIFICATION_TTL_HOURS } from '@/app/lib/email-verification';
+import { EMAIL_CODE_TTL_MINUTES } from '@/app/lib/email-verification-code';
 import { mailboxAddress } from '@/app/lib/mailbox';
 import { isPreviewEmailBlocked } from '@/app/lib/preview-email';
 import type { IcsOrganizer } from '@/app/lib/calendar-links';
@@ -147,10 +148,16 @@ export async function sendPreparedEmail(email: PreparedEmail, idempotencyKey?: s
 /**
  * A fresh link proving the account receives mail at its address, in the
  * language of the page that asked. Never queued: it is re-sent on request.
+ * `code`: a 6-digit code issued for the same address (services/email-verification-code.ts);
+ * `returnPath`: where the link continues once confirmed (the booking wizard's URL).
  */
-export async function sendEmailVerification(user: { id: string; email: string; name: string | null }, locale: Locale = DEFAULT_LOCALE): Promise<void> {
-  const token = await createEmailVerificationToken(user, locale);
-  const content = emailVerificationContent(token, EMAIL_VERIFICATION_TTL_HOURS, locale);
+export async function sendEmailVerification(
+  user: { id: string; email: string; name: string | null },
+  locale: Locale = DEFAULT_LOCALE,
+  options: { code?: string; returnPath?: string } = {},
+): Promise<void> {
+  const token = await createEmailVerificationToken(user, locale, options.returnPath);
+  const content = emailVerificationContent(token, EMAIL_VERIFICATION_TTL_HOURS, locale, options.code ? { code: options.code, expiresInMinutes: EMAIL_CODE_TTL_MINUTES } : undefined);
   await sendPreparedEmail(await prepareEmail(user.email, content));
 }
 
