@@ -859,3 +859,30 @@ test('a reply reminder is a salon email and is queued with its deadline', async 
   assert.equal(payload.locale, 'zh-HK', 'the salon’s notification language');
   assert.equal(payload.options.replyBy, '2026-09-11T20:00:00.000Z');
 });
+
+test('the booking\'s frozen tier discount travels in the snapshot; NONE, zero or a booking before tiers carry none', async () => {
+  const payloads: string[] = [];
+  const db = {
+    notificationDelivery: {
+      findUnique: async () => null,
+      upsert: async ({ create }: { create: { payloadJson: string } }) => { payloads.push(create.payloadJson); return { id: `queued-${payloads.length}` }; },
+    },
+  };
+  const service = loadServerModule<typeof import('./notification-outbox-service')>('src/app/services/notification-outbox-service.ts', {
+    '@/app/lib/prisma': db, './email-service': {},
+  });
+  const appointment = {
+    id: 'a', date: new Date('2099-09-12T12:00:00Z'), notificationVersion: 0, priceAtBooking: 100, durationAtBooking: 60, notes: null,
+    user: { name: 'Customer', email: 'customer@example.com' }, stylist: { name: 'Stylist' }, service: { name: 'Cut', duration: 60 },
+  };
+  const cases = [
+    { tierAtBooking: 'VIP2', tierDiscountPence: 2000 },
+    { tierAtBooking: 'NONE', tierDiscountPence: 0 },
+    { tierAtBooking: 'CLOSE', tierDiscountPence: 0 },
+    {},
+  ];
+  for (const [index, tier] of cases.entries()) {
+    await service.enqueueAppointmentNotification(db as never, 'CONFIRMATION', { ...appointment, id: `t${index}`, ...tier } as never);
+  }
+  assert.deepEqual(payloads.map((payload) => JSON.parse(payload).appointment.tierDiscount), [{ tier: 'VIP2', pence: 2000 }, null, null, null]);
+});

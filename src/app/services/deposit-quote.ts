@@ -3,6 +3,7 @@ import { calculateDepositPence } from './deposit-policy';
 import type { Pence } from './pricing/money';
 import type { PriceQuote } from './pricing/quote';
 import { quoteForNewBooking, type QuotableServiceRow } from './pricing/quote-service';
+import { quoteForCustomer } from './pricing/tier-quote';
 
 // The deposit a customer's online booking request takes
 // (docs/superpowers/specs/2026-10-13-square-deposits-design.md): a share of the
@@ -50,6 +51,8 @@ export function depositForQuote(input: {
   quoteAmountPence: Pence;
   settings: DepositSettings;
   overridePence: Pence | null;
+  /** A close customer (lib/customer-tier.ts tierWaivesPayment): no deposit at all, whatever the policy. */
+  waived?: boolean;
 }): DepositQuote {
   const policy: DepositPolicy = {
     enabled: input.settings.depositsEnabled,
@@ -57,6 +60,7 @@ export function depositForQuote(input: {
     minimumServicePence: input.settings.depositMinimumServicePence,
     overridePence: input.overridePence,
   };
+  if (input.waived) return { depositPence: 0, remainderPence: input.quoteAmountPence, policy };
   const depositPence = calculateDepositPence({
     enabled: policy.enabled,
     servicePricePence: input.quoteAmountPence,
@@ -89,17 +93,26 @@ export async function readDepositSettings(db: Pick<Prisma.TransactionClient, 'si
  * inconsistently priced services are refused with a BookingError before the
  * policy is read. The reads run one after another, so this also works on an
  * interactive transaction client.
+ *
+ * With `userId`, the customer's tier is read from their row and applied
+ * (pricing/tier-quote.ts): the deposit is a share of the price AFTER the tier
+ * discount, and a close customer's is 0 (owner decisions 2026-12-10). Without
+ * one (a signed-out preview) the quote is the list price, tier NONE.
  */
 export async function quoteDepositForNewBooking(
-  db: Pick<Prisma.TransactionClient, 'service' | 'siteSettings'>,
+  db: Pick<Prisma.TransactionClient, 'service' | 'siteSettings' | 'user'>,
   serviceId: string,
+  userId?: string | null,
 ): Promise<{ service: QuotableServiceRow; quote: PriceQuote; deposit: DepositQuote }> {
-  const { service, quote } = await quoteForNewBooking(db, serviceId, 'CUSTOMER');
+  const { service, quote } = userId
+    ? await quoteForCustomer(db, serviceId, userId)
+    : await quoteForNewBooking(db, serviceId, 'CUSTOMER');
   const settings = await readDepositSettings(db);
   const deposit = depositForQuote({
-    quoteAmountPence: quote.amountPence,
+    quoteAmountPence: quote.tier?.payablePence ?? quote.amountPence,
     settings,
     overridePence: service.depositOverridePence ?? null,
+    waived: quote.tier?.waivesDeposit === true,
   });
   return { service, quote, deposit };
 }

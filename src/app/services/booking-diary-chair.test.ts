@@ -29,6 +29,8 @@ function fixture(input: { funkyBusyAt?: string; funkyUntil?: string; ivan?: bool
     : [];
   const walkIn = { start: at('15:00'), end: at('16:00') };
   const db = {
+    // The customer's tier (pricing/tier-quote.ts): none.
+    user: { findUnique: async () => null },
     availability: {
       findMany: async ({ where }: { where: Where & { stylist?: { takesWalkIns?: boolean } } }) => hours.filter((row) =>
         (!where.stylistId || row.stylistId === where.stylistId)

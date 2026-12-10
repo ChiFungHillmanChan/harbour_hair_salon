@@ -12,6 +12,7 @@ import { firstFreeStylist, hasConflict, buildSlotsForWindow, type BookedInterval
 import { loadExternalBusy, toBookedInterval, toSlotAppointment } from './external-busy';
 import { BookingError, SlotUnavailableError, DiscountUnavailableError } from './booking-errors';
 import { quoteForNewBooking } from './pricing/quote-service';
+import { readCustomerTier, tierSnapshot, withTier } from './pricing/tier-quote';
 import { quoteMatches, serializeQuote, type PriceQuote, type QuoteExpectation } from './pricing/quote';
 import { penceToDecimalString } from './pricing/money';
 import type { Locale } from '@/i18n/config';
@@ -394,8 +395,14 @@ type NewBookingInput = {
   deposit?: BookingDeposit;
 };
 
+// The customer's tier is read here, in the booking's own transaction
+// (pricing/tier-quote.ts): the expectation carries the tier the page priced
+// with, so a tier staff changed meanwhile is refused as a price change, and
+// the snapshot records exactly the tier this booking was priced at.
 async function quoteInTx(tx: Prisma.TransactionClient, data: NewBookingInput) {
-  const { service, quote } = await quoteForNewBooking(tx, data.serviceId, 'CUSTOMER');
+  const quoted = await quoteForNewBooking(tx, data.serviceId, 'CUSTOMER');
+  const { service } = quoted;
+  const quote = withTier(quoted.quote, await readCustomerTier(tx, data.userId), service);
   if (data.expectedQuote !== undefined && !quoteMatches(quote, data.expectedQuote)) throw new PriceChangedError(quote);
   return { service, quote };
 }
@@ -404,6 +411,8 @@ function appointmentPriceFields(quote: PriceQuote, locale: Locale | undefined) {
   return {
     priceAtBooking: penceToDecimalString(quote.amountPence),
     quoteJson: serializeQuote(quote),
+    // The tier and its discount, frozen: a later tier change never reprices it.
+    ...tierSnapshot(quote),
     notificationLocale: locale ?? null,
   };
 }

@@ -18,6 +18,8 @@ import { DEPOSIT_REFUND_NOTICE_HOURS, LATE_ARRIVAL_CANCEL_MINUTES, isDepositRefu
 import { RescheduleModal } from './RescheduleModal';
 import { AppointmentBillLines } from './AppointmentBillLines';
 import type { CustomerBillView } from '@/app/lib/customer-bill-view';
+import { TierDiscountLine } from './TierDiscountLine';
+import { tierDiscountPence, type BookedTierDiscount } from '@/app/lib/booked-tier-discount';
 
 /**
  * The price as it was RECORDED on the booking (recorded-price.ts) — never
@@ -47,6 +49,8 @@ type SerializedAppointment = {
   bill?: CustomerBillView | null;
   /** The card deposit's state (lib/deposit-display.ts); absent or null: none. */
   deposit?: DepositView | null;
+  /** The customer tier discount frozen on the booking (pence), beside the list price; absent or null: none. */
+  tierDiscount?: BookedTierDiscount | null;
   /** Moved at the customer's request made inside DEPOSIT_REFUND_NOTICE_HOURS: cancelling keeps the deposit (Appointment.depositLockedAt). */
   depositLocked?: boolean;
   hasReview?: boolean;
@@ -85,6 +89,7 @@ export function AppointmentCard({ appointment, isUpcoming, bookingEnabled }: App
   const t = useT('appointments');
   const tp = useT('pricing');
   const tr = useT('depositRefund');
+  const tt = useT('tiers');
   const locale = useLocale();
   const formatPrice = useFormatPrice();
   const tb = useT('billing');
@@ -129,10 +134,12 @@ export function AppointmentCard({ appointment, isUpcoming, bookingEnabled }: App
   // A cancelled booking deducts nothing: its credit is free again for another booking.
   const credit = appointment.status !== 'CANCELLED' && appointment.consultationCreditPence && appointment.consultationCreditPence > 0
     ? appointment.consultationCreditPence : null;
-  // What is left to pay in the salon once a taken deposit and the credit are off — never below £0.
+  // The tier discount frozen on the booking (owner decisions 2026-12-10).
+  const tierOff = tierDiscountPence(appointment.tierDiscount);
+  // What is left to pay in the salon once a taken deposit, the credit and any tier discount are off — never below £0.
   // A bill the salon changed says it below, line by line.
-  const toPayInSalon = credit !== null && price.known && isUpcoming && !appointment.bill && ['CONFIRMED', 'PENDING'].includes(appointment.status)
-    ? Math.max(0, price.amountPence - (deposit?.state === 'PAID' ? deposit.amountPence : 0) - credit)
+  const toPayInSalon = (credit !== null || tierOff > 0) && price.known && isUpcoming && !appointment.bill && ['CONFIRMED', 'PENDING'].includes(appointment.status)
+    ? Math.max(0, price.amountPence - tierOff - (deposit?.state === 'PAID' ? deposit.amountPence : 0) - (credit ?? 0))
     : null;
   // …with the price's own fine print when that amount is not exact, as the emails say it.
   const toPayNotes = price.known
@@ -239,6 +246,7 @@ export function AppointmentCard({ appointment, isUpcoming, bookingEnabled }: App
               {tp('minutes', { count: appointment.service.duration })} &middot; {price.known ? formatPrice(price.amountPence) : tp('unknownPrice')}
             </p>
             {priceNotes.length > 0 && <p className="text-xs text-zinc-500">{priceNotes.join(' · ')}</p>}
+            {!appointment.bill && <TierDiscountLine discount={appointment.tierDiscount} t={tt} formatPrice={formatPrice} />}
             {credit !== null && <p className="text-sm text-zinc-700">{t('card.consultationCredit', { amount: formatPrice(credit) })}</p>}
             {toPayInSalon !== null && (
               <p className="text-sm text-zinc-700">

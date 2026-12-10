@@ -63,6 +63,8 @@ function priceList() {
       },
     },
     siteSettings: { findUnique: async () => ({ ...SALON_POLICY }) },
+    // The customer's tier (pricing/tier-quote.ts): none, so the listed price stands.
+    user: { findUnique: async () => null },
     appointment: {
       // assertActiveBookingLimit: this customer has nothing else upcoming.
       count: async () => 0,

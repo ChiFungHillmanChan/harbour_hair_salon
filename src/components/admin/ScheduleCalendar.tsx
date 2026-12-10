@@ -28,6 +28,7 @@ import { HTML_LANG } from '@/i18n/config';
 import { DepositChip } from './DepositChip';
 import { PendingReplyDeadline } from './PendingReplyDeadline';
 import { useLocale, useT } from '@/i18n/client';
+import { TierBadge } from './TierBadge';
 import { useLocalizedRouter } from '@/i18n/navigation';
 import { useDraftState } from '@/i18n/draft-store';
 import { formatCalendarDay, formatMonth, formatMonthName, formatSalonClock, formatSalonLongDate } from '@/i18n/dates';
@@ -357,6 +358,7 @@ function DiaryAgenda({ entries, stylists, onSelect }: { entries: PlacedDiaryEntr
 const DayView = ({ dateStr, dayAppts, busyBlocks, diary, stylists, onRefresh, onEdit, onSelectDiary, onSelectDay }: DayViewProps) => {
   const t = useT('adminSchedule');
   const tp = useT('pricing');
+  const tt = useT('tiers');
   const weekday = new Date(`${dateStr}T12:00:00Z`).getUTCDay();
   const hours = stylists.map(stylist => stylist.availabilities.find(row => row.dayOfWeek === weekday && !row.isOff));
   const salonWindow = salonWorkingWindow(hours);
@@ -391,7 +393,7 @@ const DayView = ({ dateStr, dayAppts, busyBlocks, diary, stylists, onRefresh, on
                       <div className={`min-w-0 rounded-lg p-3 border border-zinc-200 ${tone.fill}`}>
                           <div className="flex flex-wrap justify-between items-start gap-2">
                               <div>
-                                  <h4 className="font-semibold text-zinc-900">{appt.user.name}</h4>
+                                  <h4 className="font-semibold text-zinc-900">{appt.user.name} <TierBadge tier={appt.user.tier} t={tt} className="ml-1 align-middle" /></h4>
                                   <p className="text-zinc-600 text-sm">{appt.service.name} • {tp('minutes', { count: appt.durationAtBooking ?? appt.service.duration })}</p>
                               </div>
                               <span className={`text-xs px-2 py-1 rounded-full font-medium ${statusChipClass(appt.status)}`}>
@@ -620,6 +622,8 @@ export function ScheduleCalendar({
       durationMin: appt.durationAtBooking ?? appt.service.duration,
       notes: appt.notes ?? '',
       customerName: appt.user.name ?? t('appointment.customerFallback'),
+      ...(appt.user.tier ? { customerTier: appt.user.tier } : {}),
+      ...(appt.tierDiscount ? { tierDiscount: appt.tierDiscount } : {}),
       // Only what staff can use: a walk-in's or an erased customer's placeholder address is no email.
       ...(appt.user.phone?.trim() ? { customerPhone: appt.user.phone.trim() } : {}),
       ...(displayableEmail(appt.user.email) ? { customerEmail: displayableEmail(appt.user.email) } : {}),

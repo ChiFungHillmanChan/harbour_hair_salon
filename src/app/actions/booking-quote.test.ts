@@ -10,6 +10,10 @@ function serviceRow(overrides: Record<string, unknown> = {}) {
   };
 }
 
+/** A quote with no tier (signed out, or tier NONE): the price after discount is the list price. */
+const quoted = (amountPence: number, depositPence: number, remainderPence: number, tier: Record<string, unknown> = {}) =>
+  ({ ok: true, amountPence, tier: 'NONE', tierDiscountPence: 0, payablePence: amountPence, depositPence, remainderPence, ...tier });
+
 type Options = {
   open?: boolean;
   allowed?: boolean;
@@ -23,6 +27,8 @@ type Options = {
   betaTester?: boolean;
   /** The cookie's token was revoked by sign-out (lib/session.ts isSessionCurrent). */
   revoked?: boolean;
+  /** The signed-in account's customerTier column. */
+  customerTier?: string;
 };
 
 function fixture(options: Options = {}) {
@@ -35,6 +41,12 @@ function fixture(options: Options = {}) {
         calls.reads.push('settings');
         if (options.databaseDown) unreachable();
         return options.settings === undefined ? { depositsEnabled: true, depositPercent: 20, depositMinimumServicePence: 0 } : options.settings;
+      },
+    },
+    user: {
+      findUnique: async ({ where }: { where: { id: string } }) => {
+        calls.reads.push(`user:${where.id}`);
+        return { customerTier: options.customerTier ?? 'NONE' };
       },
     },
     service: {
@@ -77,27 +89,27 @@ async function quietly<T>(calls: { errors: number }, run: () => Promise<T>): Pro
 
 test('quotes the price, the deposit now and the rest payable in the salon', async () => {
   const f = fixture();
-  assert.deepEqual(await f.actions.previewBookingQuote('cut'), { ok: true, amountPence: 5000, depositPence: 1000, remainderPence: 4000 });
+  assert.deepEqual(await f.actions.previewBookingQuote('cut'), quoted(5000, 1000, 4000));
   assert.deepEqual(f.calls.limiter, ['203.0.113.7'], 'one hit on the per-address availability budget, keyed by the client address');
   assert.deepEqual(f.calls.reads, ['service:cut', 'settings']);
 });
 
 test('deposits switched off, an override of 0 or a free service quote no deposit', async () => {
   const off = fixture({ settings: { depositsEnabled: false, depositPercent: 20, depositMinimumServicePence: 0 } });
-  assert.deepEqual(await off.actions.previewBookingQuote('cut'), { ok: true, amountPence: 5000, depositPence: 0, remainderPence: 5000 });
+  assert.deepEqual(await off.actions.previewBookingQuote('cut'), quoted(5000, 0, 5000));
   const never = fixture({ services: { cut: serviceRow({ depositOverridePence: 0 }) } });
-  assert.deepEqual(await never.actions.previewBookingQuote('cut'), { ok: true, amountPence: 5000, depositPence: 0, remainderPence: 5000 });
+  assert.deepEqual(await never.actions.previewBookingQuote('cut'), quoted(5000, 0, 5000));
   const unsaved = fixture({ settings: null });
-  assert.deepEqual(await unsaved.actions.previewBookingQuote('cut'), { ok: true, amountPence: 5000, depositPence: 0, remainderPence: 5000 });
+  assert.deepEqual(await unsaved.actions.previewBookingQuote('cut'), quoted(5000, 0, 5000));
   const free = fixture({ services: { consult: serviceRow({ id: 'consult', price: '0.00' }) } });
-  assert.deepEqual(await free.actions.previewBookingQuote('consult'), { ok: true, amountPence: 0, depositPence: 0, remainderPence: 0 });
+  assert.deepEqual(await free.actions.previewBookingQuote('consult'), quoted(0, 0, 0));
 });
 
 test('a fixed service deposit is quoted, never more than the price', async () => {
   const fixed = fixture({ services: { cut: serviceRow({ depositOverridePence: 1500 }) } });
-  assert.deepEqual(await fixed.actions.previewBookingQuote('cut'), { ok: true, amountPence: 5000, depositPence: 1500, remainderPence: 3500 });
+  assert.deepEqual(await fixed.actions.previewBookingQuote('cut'), quoted(5000, 1500, 3500));
   const capped = fixture({ services: { cut: serviceRow({ depositOverridePence: 9000 }) } });
-  assert.deepEqual(await capped.actions.previewBookingQuote('cut'), { ok: true, amountPence: 5000, depositPence: 5000, remainderPence: 0 });
+  assert.deepEqual(await capped.actions.previewBookingQuote('cut'), quoted(5000, 5000, 0));
 });
 
 test('junk ids are refused before the booking gate, the limiter or the database', async () => {
@@ -117,16 +129,29 @@ test('while booking is closed nothing is quoted, the budget is not spent and the
   assert.deepEqual(f.calls.beta, [], 'a signed-out visitor never reaches the beta check');
 });
 
-test('while booking is open, the session is not even read', async () => {
-  const f = fixture({ userId: 'user-1' });
-  assert.equal((await f.actions.previewBookingQuote('cut')).ok, true);
-  assert.equal(f.calls.sessions, 0);
+test('while booking is open, a signed-in customer is quoted their own tier, read after the budget; the beta list is never read', async () => {
+  const f = fixture({ userId: 'user-1', customerTier: 'VIP1' });
+  // 20% policy on £50: VIP1 pays £45, deposit £9.
+  assert.deepEqual(await f.actions.previewBookingQuote('cut'), quoted(5000, 900, 3600, { tier: 'VIP1', tierDiscountPence: 500, payablePence: 4500 }));
   assert.deepEqual(f.calls.beta, []);
+  assert.deepEqual(f.calls.current, ['user-1'], 'a revoked token gets no tier');
+  assert.deepEqual(f.calls.reads, ['service:cut', 'user:user-1', 'settings']);
+  // A close customer: no deposit at all.
+  const close = fixture({ userId: 'user-2', customerTier: 'CLOSE' });
+  assert.deepEqual(await close.actions.previewBookingQuote('cut'), quoted(5000, 0, 5000, { tier: 'CLOSE' }));
+  // A revoked token is quoted the list price, its tier never read.
+  const revoked = fixture({ userId: 'user-3', customerTier: 'VIP2', revoked: true });
+  assert.deepEqual(await revoked.actions.previewBookingQuote('cut'), quoted(5000, 1000, 4000));
+  assert.equal(revoked.calls.reads.includes('user:user-3'), false);
+  // Over budget: no session check at all.
+  const throttled = fixture({ userId: 'user-1', allowed: false });
+  assert.deepEqual(await throttled.actions.previewBookingQuote('cut'), { ok: false });
+  assert.deepEqual(throttled.calls.current, []);
 });
 
 test('beta: while booking is closed a beta tester is quoted, checked only after the address budget', async () => {
   const f = fixture({ open: false, userId: 'user-1', betaTester: true });
-  assert.deepEqual(await f.actions.previewBookingQuote('cut'), { ok: true, amountPence: 5000, depositPence: 1000, remainderPence: 4000 });
+  assert.deepEqual(await f.actions.previewBookingQuote('cut'), quoted(5000, 1000, 4000));
   assert.deepEqual(f.calls.beta, ['user-1']);
   assert.deepEqual(f.calls.limiter, ['203.0.113.7']);
 });

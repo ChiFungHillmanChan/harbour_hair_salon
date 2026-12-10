@@ -10,6 +10,7 @@ import type { PriceNature, PriceType, VatDisplay } from './pricing/policy';
 import { salonRelativeDay } from './salon-time';
 import { CONSULTATION_CREDIT_MONTHS, DEPOSIT_REFUND_NOTICE_HOURS, LATE_ARRIVAL_CANCEL_MINUTES } from '@/app/lib/booking-constants';
 import { appointmentCalendarEvent } from './appointment-calendar';
+import { priceAfterTier, tierRows, type EmailTierDiscount } from './email-tier';
 import { appointmentGoogleCalendarUrl, appointmentIcsFile, type IcsMethod, type IcsOrganizer } from '@/app/lib/calendar-links';
 
 /**
@@ -54,6 +55,11 @@ export type EmailAppointment = {
   consultationCreditPence?: number | null;
   /** The booked service is a consultation or patch test: its confirmation says its fee is credited. */
   isConsultation?: boolean;
+  /**
+   * The customer tier discount frozen on the booking (email-tier.ts), taken
+   * off what is left to pay. Absent on mail queued before tiers.
+   */
+  tierDiscount?: EmailTierDiscount | null;
 };
 
 /** Pre-quote callers and old queued events pass `service.price` as a number. */
@@ -244,6 +250,8 @@ function remainderText(price: Extract<EmailPrice, { known: true }>, depositPence
 function depositPaidNote(appointment: EmailAppointment, locale: Locale) {
   const pence = appointment.deposit?.status === 'CAPTURED' ? depositAmount(appointment.deposit) : null;
   if (pence === null) return null;
+  // What is left is worked out from the price after any tier discount.
+  if (appointment.price.known) appointment = { ...appointment, price: priceAfterTier(appointment.price, appointment.tierDiscount) };
   const t = translator(locale, 'emails');
   const deposit = money(pence, locale);
   const creditPence = creditAmount(appointment) ?? 0;
@@ -268,11 +276,13 @@ function depositPaidNote(appointment: EmailAppointment, locale: Locale) {
 function creditPaidNote(appointment: EmailAppointment, locale: Locale): string | null {
   const creditPence = creditAmount(appointment);
   if (creditPence === null || !appointment.price.known) return null;
+  // What is left is worked out from the price after any tier discount.
+  const price = priceAfterTier(appointment.price, appointment.tierDiscount);
   const t = translator(locale, 'emails');
   const credit = money(creditPence, locale);
-  return appointment.price.amountPence <= creditPence
+  return price.amountPence <= creditPence
     ? t('confirmation.creditCoversPrice', { credit })
-    : t('confirmation.creditToPay', { credit, remainder: remainderText(appointment.price, 0, creditPence, locale) });
+    : t('confirmation.creditToPay', { credit, remainder: remainderText(price, 0, creditPence, locale) });
 }
 
 /**
@@ -367,8 +377,10 @@ export function appointmentEmailContent(
       // what was paid and what is left to pay in the salon.
       const paid = depositPaidNote(appointment, locale);
       // A consultation or patch test says its own fee is credited against the treatment.
-      const consultationCredit = appointment.isConsultation && appointment.price.known && appointment.price.amountPence > 0
-        ? [t('confirmation.consultationCredit', { months: CONSULTATION_CREDIT_MONTHS, amount: money(appointment.price.amountPence, locale) })] : [];
+      // What the customer pays for it, after any tier discount: a close customer's free consultation credits nothing.
+      const paidForConsultation = appointment.price.known ? priceAfterTier(appointment.price, appointment.tierDiscount).amountPence : 0;
+      const consultationCredit = appointment.isConsultation && paidForConsultation > 0
+        ? [t('confirmation.consultationCredit', { months: CONSULTATION_CREDIT_MONTHS, amount: money(paidForConsultation, locale) })] : [];
       // A treatment with a credit recorded: what is left once it is off.
       const creditNote = paid ? null : creditPaidNote(appointment, locale);
       // A deposit or credit sentence already says how payment works: the change
@@ -385,6 +397,7 @@ export function appointmentEmailContent(
         eyebrow: t('confirmation.eyebrow'), title: t('confirmation.title'), intro: t('confirmation.intro'),
         details: [
           labels('service', service), labels('stylist', appointment.stylist.name), labels('date', date), labels('time', time), labels('duration', duration), labels('price', price),
+          ...tierRows(appointment.tierDiscount, locale),
           ...creditRows(appointment, locale),
           ...(paid ? [paid.row] : []),
         ],
@@ -407,6 +420,7 @@ export function appointmentEmailContent(
         eyebrow: t('request.eyebrow'), title: t('request.title'), intro: t('request.intro'),
         details: [
           labels('service', service), labels('stylist', appointment.stylist.name), labels('requestedDate', date), labels('requestedTime', time), labels('duration', duration), labels('price', price),
+          ...tierRows(appointment.tierDiscount, locale),
           ...(hold ? [labels('deposit', t('values.depositHeld', { amount: hold }))] : []),
         ],
         callout: options.salonPhone ? { title: t('request.calloutTitle'), body: t('request.calloutBody', { phone: options.salonPhone }) } : undefined,
@@ -478,7 +492,7 @@ export function appointmentEmailContent(
         subject: t('reschedule.subject'),
         preview: t('reschedule.preview', { date }),
         eyebrow: t('reschedule.eyebrow'), title: t('reschedule.title'), intro: t('reschedule.intro', { previous }),
-        details: [labels('service', service), labels('stylist', appointment.stylist.name), labels('date', date), labels('time', time), labels('previousDate', previous), ...creditRows(appointment, locale)],
+        details: [labels('service', service), labels('stylist', appointment.stylist.name), labels('date', date), labels('time', time), labels('previousDate', previous), ...tierRows(appointment.tierDiscount, locale), ...creditRows(appointment, locale)],
         cta: { label: t('reschedule.cta'), href: url(locale, '/appointments') },
         links: calendarLinks(),
         footnotes: [...requestNote, t('reschedule.footnote'), ...(options.depositLocked ? [t('reschedule.depositKept', { hours: DEPOSIT_REFUND_NOTICE_HOURS })] : []), t('calendar.moved'), t('calendar.attached')],
@@ -493,7 +507,7 @@ export function appointmentEmailContent(
         eyebrow: t('reminder.eyebrow'),
         title: when === 'today' ? t('reminder.titleToday') : when === 'tomorrow' ? t('reminder.titleTomorrow') : t('reminder.titleSoon'),
         intro: t('reminder.intro'),
-        details: [labels('service', service), labels('stylist', appointment.stylist.name), labels('date', date), labels('time', time), labels('duration', duration), ...creditRows(appointment, locale)],
+        details: [labels('service', service), labels('stylist', appointment.stylist.name), labels('date', date), labels('time', time), labels('duration', duration), ...tierRows(appointment.tierDiscount, locale), ...creditRows(appointment, locale)],
         callout: { title: t('labels.whereToFind'), body: t('common.address') },
         cta: { label: t('reminder.cta'), href: url(locale, '/appointments') },
         links: calendarLinks(),
@@ -540,6 +554,7 @@ export function appointmentEmailContent(
         details: [
           labels('service', service), labels('date', date), labels('time', time), labels('stylist', appointment.stylist.name),
           labels('duration', duration), labels('price', price),
+          ...tierRows(appointment.tierDiscount, locale),
           { label: t('labels.customer'), value: customer },
           { label: t('labels.email'), value: appointment.user.email },
           { label: t('labels.phone'), value: appointment.user.phone || t('values.notProvided') },

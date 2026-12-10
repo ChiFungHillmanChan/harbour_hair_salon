@@ -28,6 +28,8 @@ function fixture(input: { shaniaShown?: boolean } = {}) {
     (!where.stylistId || row.stylistId === where.stylistId)
     && (where.stylist?.showOnWebsite === undefined || shown[row.stylistId] === where.stylist.showOnWebsite);
   const db = {
+    // The customer's tier (pricing/tier-quote.ts): none.
+    user: { findUnique: async () => null },
     availability: {
       findMany: async ({ where }: { where: Where }) => hours.filter((row) => matches(row, where)),
       findFirst: async ({ where }: { where: Where & { dayOfWeek: number } }) => hours.find((row) => matches(row, where) && row.dayOfWeek === where.dayOfWeek) ?? null,

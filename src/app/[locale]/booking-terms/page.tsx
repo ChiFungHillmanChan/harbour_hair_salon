@@ -11,6 +11,7 @@ import { formatCalendarDay } from '@/i18n/dates';
 import { rich } from '@/i18n/rich';
 import { OfferTerms } from '@/components/legal/OfferTerms';
 import { PENDING_RESPONSE_HOURS_DEFAULT } from '@/app/lib/pending-reply';
+import { TierTerms } from '@/components/legal/TierTerms';
 
 /** Change this, and the wording in the `legal.bookingTerms` dictionary, together. */
 const LAST_UPDATED = '2026-12-10';
@@ -41,6 +42,8 @@ function Section({ id, title, children }: { id: string; title: string; children:
 
 export default async function BookingTermsPage() {
   const [settings, locale, t] = await Promise.all([getSiteSettings(), getLocale(), getT('legal')]);
+  // Customer tiers (owner decisions 2026-12-10): their own namespace.
+  const tt = await getT('tiers');
   const phone = settings.phone.trim() || '07831 830898';
   // The reply deadline the salon set (owner decision 2026-12-10); Save in Admin → Settings revalidates this page.
   const replyHours = settings.pendingResponseHours ?? PENDING_RESPONSE_HOURS_DEFAULT;
@@ -109,6 +112,10 @@ export default async function BookingTermsPage() {
 
         <Section id="offers" title={t('bookingTerms.offers.title')}>
           <OfferTerms t={t} />
+        </Section>
+
+        <Section id="tiers" title={tt('terms.title')}>
+          <TierTerms t={tt} />
         </Section>
 
         <Section id="patch-tests" title={t('bookingTerms.patchTests.title')}>

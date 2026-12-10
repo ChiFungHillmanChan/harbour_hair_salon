@@ -23,6 +23,12 @@ export type ConsultationCreditCandidate = {
   lateCancelledAt: Date | null;
   /** Decimal pounds (Prisma.Decimal or its exact string form); null = unpriced. */
   priceAtBooking: { toString(): string } | null;
+  /**
+   * The customer tier discount taken off it at booking (pricing/tier-quote.ts):
+   * the credit is what the customer actually paid, so a close customer's free
+   * consultation credits nothing. Absent/null on bookings before tiers.
+   */
+  tierDiscountPence?: number | null;
   service: { isConsultation: boolean; isPatchTest: boolean };
   /** Every booking that has recorded this consultation's credit, cancelled ones included. */
   consultationCreditUsedBy: { id: string; status: string }[];
@@ -73,7 +79,7 @@ export function pickConsultationCredit(
     if (row.date.getTime() < earliest || row.date.getTime() > latest) continue;
     if (!tookPlace(row, options.now)) continue;
     if (row.priceAtBooking === null) continue;
-    const amountPence = toPence(row.priceAtBooking);
+    const amountPence = toPence(row.priceAtBooking) - (row.tierDiscountPence ?? 0);
     if (amountPence <= 0) continue;
     if (isUsed(row, options.excludeAppointmentId)) continue;
     const credit = { fromAppointmentId: row.id, amountPence, consultationDate: row.date };
@@ -102,6 +108,7 @@ export async function findConsultationCredit(
       status: true,
       lateCancelledAt: true,
       priceAtBooking: true,
+      tierDiscountPence: true,
       service: { select: { isConsultation: true, isPatchTest: true } },
       consultationCreditUsedBy: { select: { id: true, status: true } },
     },

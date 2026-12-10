@@ -18,6 +18,8 @@ function fixture(blocks: { stylistId: string; start: Date; end: Date }[], booked
   };
   const tx = {
     service: { findUnique: async () => liveService },
+    // The customer's tier (pricing/tier-quote.ts): none.
+    user: { findUnique: async () => null },
     stylist: { findUnique: async ({ where }: { where: { id: string } }) => ({ id: where.id, isActive: true, treatwellExternalId: null }) },
     availability: {
       findFirst: async () => ({ startTime: '10:00', endTime: '19:00' }),

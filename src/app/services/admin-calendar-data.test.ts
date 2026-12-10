@@ -321,3 +321,28 @@ test('pending requests carry their reply deadline from the live setting; pencil-
   const unreadable = await load(async () => { throw new Error('cold start'); }).getAdminCalendarData({ date: '2026-12-14', view: 'year' });
   assert.deepEqual(unreadable.pendingAppointments.map((row) => row.replyBy), [null, null, null]);
 });
+
+// Customer tiers (owner decisions 2026-12-10): the board shows the customer's
+// tier today (TierBadge) and the discount frozen on the booking.
+test('a board appointment carries the customer\'s tier and the booking\'s frozen tier discount', () => {
+  const { serializeCalendarAppointment, calendarAppointmentSelect } = loadServerModule<typeof import('./admin-calendar-data')>('src/app/services/admin-calendar-data.ts', {
+    '@/app/lib/prisma': { __esModule: true, default: {}, getDatabaseProvider: () => 'postgresql' },
+    '@/app/lib/session': { requireAdmin: async () => ({ userId: 'admin', role: 'ADMIN' }) },
+    './integration-readiness': { getTreatwellSyncCoverage: async () => ({ warning: null }) },
+  });
+  assert.equal(calendarAppointmentSelect.tierAtBooking, true);
+  assert.equal(calendarAppointmentSelect.tierDiscountPence, true);
+  assert.equal(calendarAppointmentSelect.user.select.customerTier, true);
+  const row = {
+    id: 'a', date: new Date('2026-12-12T10:00:00Z'), status: 'CONFIRMED', stylistId: 's', serviceId: 'v', updatedAt: new Date('2026-12-10T10:00:00Z'),
+    durationAtBooking: 60, priceAtBooking: 50, quoteJson: null, notes: null, rescheduleRequestedDate: null, rescheduleRequestedAt: null, arrivedAt: null, depositLockedAt: null,
+    user: { id: 'u', name: 'Ada', email: 'ada@example.com', phone: null, customerTier: 'VIP1' },
+    stylist: { name: 'Lox', calendarColor: null, googleColorId: null }, service: { name: 'Cut', duration: 60, calendarColor: null },
+    paymentAttempt: null, consultationCreditPence: null, consultationCreditFrom: null,
+    tierAtBooking: 'VIP2', tierDiscountPence: 1000,
+  };
+  const serialized = serializeCalendarAppointment(row as never);
+  assert.equal(serialized.user.tier, 'VIP1');
+  assert.deepEqual(serialized.tierDiscount, { tier: 'VIP2', pence: 1000 });
+  assert.equal(serializeCalendarAppointment({ ...row, tierAtBooking: null, tierDiscountPence: null } as never).tierDiscount, null);
+});

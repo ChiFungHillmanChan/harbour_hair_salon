@@ -21,6 +21,8 @@ import {
 } from '@/app/services/treatwell-api';
 import { quoteForNewBooking } from '@/app/services/pricing/quote-service';
 import { quoteMatches, serializeQuote, type PriceQuote } from '@/app/services/pricing/quote';
+import { readCustomerTier, tierSnapshot, withTier } from '@/app/services/pricing/tier-quote';
+import { isCustomerTier } from '@/app/lib/customer-tier';
 import { penceToDecimalString } from '@/app/services/pricing/money';
 import { recordedPrice } from '@/app/services/pricing/recorded-price';
 import { capturedDepositPence, findApplicableConsultationCredit } from '@/app/services/consultation-credit';
@@ -192,7 +194,10 @@ export async function editAppointmentByAdmin(input: EditAppointmentInput): Promi
       if (serviceChanged) {
         const quoted = await quoteForNewBooking(tx, serviceId!, 'ADMIN');
         if (!quoteMatches(quoted.quote, expectedQuote)) throw new AdminPriceChanged(quoted.quote);
-        newQuote = quoted.quote;
+        // The tier the booking was made at, never today's (owner decision
+        // 2026-12-10): a new service is discounted as the booking was. A
+        // booking from before tiers keeps none.
+        newQuote = isCustomerTier(current.tierAtBooking) ? withTier(quoted.quote, current.tierAtBooking, quoted.service) : quoted.quote;
         service = quoted.service;
       }
 
@@ -221,7 +226,8 @@ export async function editAppointmentByAdmin(input: EditAppointmentInput): Promi
         credit = await consultationCreditColumns(tx, {
           userId: current.userId,
           at: newDate,
-          treatmentPricePence: newQuote ? newQuote.amountPence : recorded.known ? recorded.amountPence : null,
+          // What the customer pays for it: after the booking's tier discount.
+          treatmentPricePence: newQuote ? newQuote.tier?.payablePence ?? newQuote.amountPence : recorded.known ? recorded.amountPence - (current.tierDiscountPence ?? 0) : null,
           // Never more than a taken deposit leaves of the price.
           capturedDepositPence: capturedDepositPence(current.paymentAttempt),
           excludeAppointmentId: appointmentId,
@@ -273,6 +279,7 @@ export async function editAppointmentByAdmin(input: EditAppointmentInput): Promi
                 // the payroll/reporting figures still charge for the old one.
                 priceAtBooking: penceToDecimalString(newQuote.amountPence),
                 quoteJson: serializeQuote(newQuote),
+                ...tierSnapshot(newQuote),
               }
             : {}),
           ...(notes === undefined ? {} : { notes: notes.trim() || null }),
@@ -446,6 +453,10 @@ export async function createAppointmentByAdmin(input: CreateAppointmentInput): P
 
       const chosenLocale = isLocale(customerLocale) ? customerLocale : null;
       const user = await resolveCustomer(tx, customer, chosenLocale);
+      // The customer's tier applies to bookings staff enter too, automatically
+      // (owner decision 2026-12-10, Q1.5): read here, in this transaction.
+      // Staff lower a price further on the bill by hand.
+      const tiered = withTier(quote, await readCustomerTier(tx, user.id), service);
 
       const clashes = await describeAdminMoveClashes(tx, {
         // No row to exclude yet; '' never matches a cuid.
@@ -461,7 +472,7 @@ export async function createAppointmentByAdmin(input: CreateAppointmentInput): P
       }
 
       const credit = applyConsultationCredit && service.requiresConsultation
-        ? await consultationCreditColumns(tx, { userId: user.id, at: date, treatmentPricePence: quote.amountPence })
+        ? await consultationCreditColumns(tx, { userId: user.id, at: date, treatmentPricePence: tiered.tier?.payablePence ?? quote.amountPence })
         : NO_CONSULTATION_CREDIT;
 
       const api = getTreatwellApiConfiguration();
@@ -473,7 +484,8 @@ export async function createAppointmentByAdmin(input: CreateAppointmentInput): P
           serviceId: service.id,
           status,
           priceAtBooking: penceToDecimalString(quote.amountPence),
-          quoteJson: serializeQuote(quote),
+          quoteJson: serializeQuote(tiered),
+          ...tierSnapshot(tiered),
           // The CUSTOMER's language for their mail, never the admin's screen.
           notificationLocale: user.preferredLocale ?? chosenLocale ?? 'en-GB',
           durationAtBooking: durationMin,

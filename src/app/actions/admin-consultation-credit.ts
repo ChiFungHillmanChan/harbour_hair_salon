@@ -6,6 +6,8 @@ import { verifySession } from '@/app/lib/session';
 import { BookingError } from '@/app/services/booking-errors';
 import { capturedDepositPence, findApplicableConsultationCredit } from '@/app/services/consultation-credit';
 import { quoteForNewBooking } from '@/app/services/pricing/quote-service';
+import { readCustomerTier, withTier } from '@/app/services/pricing/tier-quote';
+import { isCustomerTier, type CustomerTier } from '@/app/lib/customer-tier';
 import { recordedPrice } from '@/app/services/pricing/recorded-price';
 import { resolveSalonDateTime, SALON_DATE_RE, SALON_TIME_RE } from '@/app/services/salon-time';
 
@@ -61,11 +63,14 @@ export async function previewConsultationCredit(input: {
     let recordedPence: number | null | undefined;
     let preferAppointmentId: string | undefined;
     let depositPence = 0;
+    // The tier the price is discounted at, as saving does it: the booking's own
+    // for an existing one, the customer's current tier for a new one.
+    let tier: CustomerTier | null | undefined;
     if (appointmentId) {
       const booking = await prisma.appointment.findUnique({
         where: { id: appointmentId },
         select: {
-          userId: true, serviceId: true, priceAtBooking: true, quoteJson: true, consultationCreditFromId: true,
+          userId: true, serviceId: true, priceAtBooking: true, quoteJson: true, consultationCreditFromId: true, tierAtBooking: true, tierDiscountPence: true,
           paymentAttempt: { select: { status: true, amountPence: true } },
         },
       });
@@ -74,9 +79,10 @@ export async function previewConsultationCredit(input: {
       preferAppointmentId = booking.consultationCreditFromId ?? undefined;
       // A deposit already taken caps the credit, exactly as saving will.
       depositPence = capturedDepositPence(booking.paymentAttempt);
+      tier = isCustomerTier(booking.tierAtBooking) ? booking.tierAtBooking : null;
       if (booking.serviceId === serviceId) {
         const recorded = recordedPrice(booking);
-        recordedPence = recorded.known ? recorded.amountPence : null;
+        recordedPence = recorded.known ? recorded.amountPence - (booking.tierDiscountPence ?? 0) : null;
       }
     } else if (customerId) {
       userId = customerId;
@@ -84,9 +90,14 @@ export async function previewConsultationCredit(input: {
       userId = (await prisma.user.findUnique({ where: { email }, select: { id: true } }))?.id ?? null;
     }
     if (!userId) return NONE;
-    const treatmentPricePence = recordedPence !== undefined
-      ? recordedPence
-      : (await quoteForNewBooking(prisma, serviceId, 'ADMIN')).quote.amountPence;
+    let treatmentPricePence: number | null;
+    if (recordedPence !== undefined) {
+      treatmentPricePence = recordedPence;
+    } else {
+      const quoted = await quoteForNewBooking(prisma, serviceId, 'ADMIN');
+      if (tier === undefined) tier = await readCustomerTier(prisma, userId);
+      treatmentPricePence = tier ? withTier(quoted.quote, tier, quoted.service).tier!.payablePence : quoted.quote.amountPence;
+    }
 
     const credit = await findApplicableConsultationCredit(prisma, {
       userId, at, treatmentPricePence, capturedDepositPence: depositPence, excludeAppointmentId: appointmentId, preferAppointmentId,

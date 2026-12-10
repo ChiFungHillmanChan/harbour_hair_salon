@@ -202,3 +202,17 @@ test('the booking terms state the salon’s reply deadline from its settings, in
   assert.ok(zh.includes('48 小時內（包括晚上及週末）確認或拒絕'));
   assert.ok(zh.includes('本店未有在你提交申請後 48 小時內回覆時'));
 });
+
+// Customer tiers (owner decisions 2026-12-10): set by the salon only, not
+// transferable, how the discount works, never with NHS/student prices.
+for (const locale of ['en-GB', 'zh-HK'] as const) {
+  test(`the ${locale} booking terms explain customer tiers under their own anchor, after offers`, async () => {
+    const t = translator(locale, 'tiers');
+    const legal = translator(locale, 'legal');
+    const page = await termsPage(locale);
+    assert.ok(page.nodes.some((node) => node.type === 'section' && node.props.id === 'tiers'));
+    for (const key of ['set', 'vip', 'close', 'noCombine'] as const) assert.ok(page.text.includes(t(`terms.${key}`)), key);
+    assert.ok(page.text.indexOf(legal('bookingTerms.offers.title')) < page.text.indexOf(t('terms.title')));
+    assert.ok(page.text.indexOf(t('terms.title')) < page.text.indexOf(legal('bookingTerms.patchTests.title')));
+  });
+}

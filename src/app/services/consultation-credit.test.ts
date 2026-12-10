@@ -240,3 +240,15 @@ test('findApplicableConsultationCredit takes a captured deposit off the price fi
   assert.equal(await applicable(2000, 2000), null);
   assert.equal(await applicable(2000, 3000), null);
 });
+
+test('the credit is what the customer paid: a tier discount is taken off, and a close customer\'s free consultation credits nothing', () => {
+  // VIP1 paid £13.50 of £15.
+  assert.equal(pick([consultation({ id: 'c1', date: SEPT, tierDiscountPence: 150 })])?.amountPence, 1350);
+  // Close customer: 100% off, nothing paid, nothing to credit; an older paid one is used instead.
+  const free = consultation({ id: 'free', date: SEPT, tierDiscountPence: 1500 });
+  assert.equal(pick([free]), null);
+  const older = consultation({ id: 'paid', date: new Date('2026-08-01T10:00:00Z') });
+  assert.equal(pick([free, older])?.fromAppointmentId, 'paid');
+  // Before tiers: null, the whole price.
+  assert.equal(pick([consultation({ id: 'c2', date: SEPT, tierDiscountPence: null })])?.amountPence, 1500);
+});
