@@ -27,6 +27,7 @@ const STYLIST = { id: 'lox', name: 'Lox', role: 'Stylist', imageUrl: null, trans
  */
 const AccountGate = () => null;
 const NearestTimes = () => null;
+const LengthChart = () => null;
 /** What the wizard handed its URL-state hook on each render. */
 let urlState: { selection: unknown; options: unknown }[] = [];
 
@@ -60,6 +61,7 @@ function loadWizard(draft: Record<string, unknown>, submitBooking: (input: unkno
     './BookingAccountGate': { BookingAccountGate: AccountGate },
     './NearestTimes': { NearestTimes },
     './useWizardUrlState': { useWizardUrlState: (selection: unknown, options: unknown) => { urlState.push({ selection, options }); } },
+    '@/components/pricing/HairLengthChart': { HairLengthChart: LengthChart },
     '@/components/pricing/PriceParts': {
       Duration: () => null, OptionLabel: () => null, PriceFinePrint: () => null, SurchargeBreakdown: () => null,
       useCategoryLabel: () => (category: string) => category, useFormatPrice: () => (pence: number) => `£${(pence / 100).toFixed(2)}`,
@@ -273,6 +275,7 @@ function mountWizard(options: { draft: Record<string, unknown>; preview?: unknow
     './BookingAccountGate': { BookingAccountGate: AccountGate },
     './NearestTimes': { NearestTimes },
     './useWizardUrlState': { useWizardUrlState: (selection: unknown) => { urlSelections.push(selection); } },
+    '@/components/pricing/HairLengthChart': { HairLengthChart: LengthChart },
     '@/components/pricing/PriceParts': {
       Duration: () => null, OptionLabel: () => null, PriceFinePrint: () => null, SurchargeBreakdown: () => null,
       useCategoryLabel: () => (category: string) => category, useFormatPrice: () => (pence: number) => `£${(pence / 100).toFixed(2)}`,
@@ -573,6 +576,21 @@ test('the confirm step repeats what an NHS price needs, and says nothing for a s
   const at = (priceType: string) => words(elements(loadWizard(confirm, undefined, { services: [{ ...SERVICE, priceType }] }).render()));
   assert.ok(at('NHS').includes(ELIGIBILITY['en-GB']));
   assert.ok(!at('STANDARD').includes(ELIGIBILITY['en-GB']));
+});
+
+// Client request 2026-12-10: the length chart helps a customer pick their
+// length, so it shows only where an offering is priced by hair length.
+test('the option chooser shows the hair length chart only for an offering priced by hair length', () => {
+  const offering = { id: 'offering-1', key: 'colour', category: 'Colouring', name: 'Colour', description: null, translated: true, displayOrder: 0, searchText: 'colour' };
+  const chartShown = (hairLengths: (string | null)[]) => {
+    const options = hairLengths.map((hairLength, index) => ({ ...SERVICE, id: `s${index}`, name: 'Colour', offeringId: 'offering-1', hairLength }));
+    const props = { services: options, offerings: [offering], categories: [{ category: 'Colouring', entries: [{ kind: 'offering', offering, options }] }] };
+    return elements(loadWizard({ offering: 'offering-1', category: 'Colouring' }, undefined, props).render()).some((node) => node.type === LengthChart);
+  };
+  assert.equal(chartShown(['SHORT', 'MEDIUM', 'LONG', 'EXTRA_LONG']), true);
+  assert.equal(chartShown([null, 'LONG']), true, 'one option with a length is enough');
+  assert.equal(chartShown([null]), false, 'no length options (e.g. Balayage, Consultation): no chart');
+  assert.equal(chartShown([null, null]), false);
 });
 
 // The consultation gate says the consultation's fee comes off the treatment's

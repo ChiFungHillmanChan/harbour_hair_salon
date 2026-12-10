@@ -7,6 +7,10 @@ const pricing: Localized<Messages['pricing']> = {
     LONG: '長髮',
     EXTRA_LONG: '特長髮',
   },
+  lengthChart: {
+    title: '頭髮長度參考',
+    alt: '頭髮長度參考圖：短髮長至耳朵或以上，中髮長於耳朵至肩膀之間，長髮長於肩膀至胸口之間，特長髮長過胸口。',
+  },
   priceType: {
     STANDARD: '一般價',
     NHS: 'NHS 價',
