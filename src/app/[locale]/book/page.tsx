@@ -192,7 +192,7 @@ export default async function BookPage() {
       </section>
 
       <div className="container mx-auto px-3 py-4 sm:px-4 md:py-12">
-        <ClientMessages namespaces={['pricing']} sections={{ booking: ['steps', 'service', 'gate', 'stylist', 'date', 'confirm', 'deposit', 'done', 'closed'] }}>
+        <ClientMessages namespaces={['pricing', 'tiers', 'bookingAccess']} sections={{ booking: ['steps', 'service', 'gate', 'stylist', 'date', 'confirm', 'deposit', 'done', 'closed'] }}>
           <BookingWizard
             services={catalog.services}
             offerings={catalog.offerings}

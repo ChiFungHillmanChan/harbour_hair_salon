@@ -136,7 +136,7 @@ export default async function AppointmentsPage({ searchParams }: { searchParams?
       <div className="container mx-auto px-4 max-w-4xl">
         <h1 className="text-3xl sm:text-4xl font-serif mb-6 sm:mb-8 text-zinc-900">{t('title')}</h1>
 
-        <ClientMessages namespaces={['appointments', 'pricing']}>
+        <ClientMessages namespaces={['appointments', 'pricing', 'tiers', 'billing', 'depositRefund']}>
           <section className="mb-8 sm:mb-12">
             <h2 className="text-xl sm:text-2xl font-semibold text-zinc-800 mb-4">{t('upcoming.heading')}</h2>
             {upcoming.length === 0 ? (

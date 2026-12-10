@@ -31,6 +31,21 @@ model User {
   /// link or a redeemed password reset). Self-service booking requires it —
   /// or a linked Google account — see lib/email-verification.ts.
   emailVerifiedAt DateTime?
+  /// Customer tier (owner decision 2026-12-10): NONE | VIP1 | VIP2 | CLOSE,
+  /// for every customer (Google, email or walk-in). Only an administrator sets
+  /// it; a customer never can. VIP1/VIP2 take 10%/20% off at booking but never
+  /// on top of the NHS/student price; CLOSE pays no deposit and no
+  /// consultation/patch-test fee (lib/customer-tier.ts).
+  customerTier    String    @default("NONE")
+  /// When, and by which admin, the tier was last set (the audit log keeps the history).
+  customerTierSetAt   DateTime?
+  customerTierSetById String?
+  /// When the customer agreed to treatment photos/videos being kept on their
+  /// record (owner decision 2026-12-10, GDPR). Null = no consent: take none.
+  mediaConsentAt  DateTime?
+  /// Staff's long-term notes on the customer (allergies, preferences). Admin
+  /// only; never shown to the customer.
+  customerNotes   String?
   createdAt      DateTime             @default(now())
   updatedAt      DateTime             @updatedAt
   appointments   Appointment[]
@@ -38,6 +53,8 @@ model User {
   oauthAccounts  OAuthAccount[]
   passwordResets PasswordResetToken[]
   paymentAttempts PaymentAttempt[]
+  treatmentRecords       TreatmentRecord[]
+  emailVerificationCodes EmailVerificationCode[]
 }
 
 model OAuthAccount {
@@ -95,6 +112,7 @@ model Stylist {
   employee            Employee?
   externalBusyBlocks  ExternalBusyBlock[]
   calendarConnections CalendarConnection[]
+  treatmentRecords    TreatmentRecord[]
 }
 
 model Service {
@@ -144,6 +162,7 @@ model Service {
   createdAt            DateTime      @default(now())
   updatedAt            DateTime      @updatedAt
   appointments         Appointment[]
+  appointmentItems     AppointmentItem[]
 
   @@index([offeringId])
   @@index([isPublic, category])
@@ -203,6 +222,16 @@ model Appointment {
   /// time): a customer cancellation keeps the deposit whatever the new time
   /// (owner decision 2026-10-18). Null = the 48-hour rule from the start applies.
   depositLockedAt          DateTime?
+  /// The customer's tier when the booking was made (lib/customer-tier.ts).
+  /// Null on bookings made before tiers existed (2026-12-10). A later tier
+  /// change never reprices an existing booking; priceAtBooking stays the
+  /// undiscounted price.
+  tierAtBooking            String?
+  /// Tier discount applied at booking: 0, 10 or 20 (percent). 0 when the NHS/
+  /// student price applies: VIP never stacks with it (owner decision 2026-12-10).
+  tierDiscountPercent      Int?
+  /// That discount in pence on the booked price, frozen for the emails.
+  tierDiscountPence        Int?
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 
@@ -228,6 +257,14 @@ model Appointment {
 
   /// Its Google Calendar copy (services/google-calendar-*), if one was written.
   googleCalendarEvent GoogleCalendarEvent?
+
+  /// The bill as staff edited it (services/appointment-bill.ts). No live BOOKED
+  /// line means the booked service is billed from priceAtBooking: there was no
+  /// backfill (2026-12-10).
+  items            AppointmentItem[]
+  /// Money taken in the salon (cash, card terminal, transfer).
+  payments         AppointmentPayment[]
+  treatmentRecords TreatmentRecord[]
 
   @@index([stylistId, date])
   @@index([userId, status])
@@ -422,6 +459,10 @@ model SiteSettings {
   /// Google diary colours (Admin → Integrations): events in the no-stylist colour take a chair; the leave colour is reserved for leave
   googleUnassignedColorId    String @default("11")
   googleLeaveColorId         String @default("8")
+  /// An online booking request staff have not answered lapses after this many
+  /// hours (real time, not opening hours) and its card hold is released (owner
+  /// decision 2026-12-10). Requests staff pencil in themselves never lapse.
+  pendingResponseHours       Int    @default(24)
   updatedAt         DateTime @updatedAt
 }
 
@@ -747,7 +788,12 @@ model PaymentRefund {
   squareRefundId String?        @unique
   amountPence    Int
   status         String         @default("REQUESTED") // REQUESTED, SUBMITTING, PENDING, COMPLETED, FAILED, REJECTED, UNKNOWN, UNRESOLVED (retries stopped after 7 days), SETTLED_EXTERNALLY (staff refunded it by hand)
-  reason         String // CUSTOMER_CANCELLED | STAFF_CANCELLED | SLOT_LOST | LATE_CAPTURE | REQUEST_LAPSED
+  /// CUSTOMER_CANCELLED | STAFF_CANCELLED | SLOT_LOST | LATE_CAPTURE | REQUEST_LAPSED |
+  /// STAFF_REFUND (staff refunded the deposit without cancelling the booking) |
+  /// SQUARE_DASHBOARD (a full refund made in the Square Dashboard, matched by webhook)
+  reason         String
+  /// Staff's reason for a STAFF_REFUND (e.g. "deposit taken in error").
+  note           String?
   requestedById  String? // admin user id; null = customer / system
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
@@ -763,4 +809,114 @@ model SquareWebhookEvent {
   objectId    String?
   receivedAt  DateTime  @default(now())
   processedAt DateTime?
+}
+
+// Client requests 2026-12 (docs/superpowers/plans/2026-12-10-client-requests-plan.md).
+
+/// One line of an appointment's bill, as staff edit it (plan §3). Lines are
+/// never deleted: removing one sets removedAt. services/appointment-bill.ts is
+/// the only place totals are computed.
+model AppointmentItem {
+  id            String       @id @default(cuid())
+  appointmentId String
+  appointment   Appointment  @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  /// BOOKED (the service booked) | ADDED (a service staff added) | CUSTOM (a
+  /// line staff typed) | ADJUSTMENT (a manual price change; may be negative)
+  kind          String
+  serviceId     String?
+  service       Service?     @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  /// English name, or what staff typed; a snapshot, so renaming a service never changes an old bill.
+  label         String
+  labelZh       String?
+  pricePence    Int
+  durationMin   Int          @default(0)
+  /// Why staff changed the price (e.g. "long hair").
+  reason        String?
+  addedById     String?
+  removedAt     DateTime?
+  removedById   String?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  @@index([appointmentId])
+}
+
+/// Money taken in the salon for an appointment (plan §2). The website only
+/// knows Square deposits otherwise. A mistake is voided, never deleted.
+model AppointmentPayment {
+  id            String      @id @default(cuid())
+  appointmentId String
+  appointment   Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  amountPence   Int
+  method        String // CASH | CARD_TERMINAL | BANK_TRANSFER | OTHER
+  note          String?
+  takenById     String?
+  voidedAt      DateTime?
+  voidedById    String?
+  voidReason    String?
+  createdAt     DateTime    @default(now())
+
+  @@index([appointmentId])
+  @@index([createdAt])
+}
+
+/// One visit on a customer's record (plan §4): what was done, the colour
+/// formula, notes, and its photos/videos. Admin only.
+model TreatmentRecord {
+  id            String           @id @default(cuid())
+  userId        String
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  appointmentId String?
+  appointment   Appointment?     @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  stylistId     String?
+  stylist       Stylist?         @relation(fields: [stylistId], references: [id], onDelete: SetNull)
+  date          DateTime
+  summary       String?
+  /// Colour formula: products, developer %, timing.
+  formula       String?
+  notes         String?
+  createdById   String?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  media         TreatmentMedia[]
+
+  @@index([userId, date])
+}
+
+/// A photo or video on a treatment record. The file lives in private object
+/// storage under storageKey, never in the database; it is served only through
+/// short-lived signed URLs. Erasing a customer deletes the files first.
+model TreatmentMedia {
+  id          String          @id @default(cuid())
+  recordId    String
+  record      TreatmentRecord @relation(fields: [recordId], references: [id], onDelete: Cascade)
+  storageKey  String          @unique
+  kind        String // PHOTO | VIDEO
+  mimeType    String
+  bytes       Int
+  width       Int?
+  height      Int?
+  durationSec Int?
+  /// PENDING until the browser's direct upload is confirmed, then READY.
+  status      String          @default("PENDING")
+  createdById String?
+  createdAt   DateTime        @default(now())
+  deletedAt   DateTime?
+
+  @@index([recordId])
+}
+
+/// A 6-digit sign-up code mailed to prove the address (plan §5 A0). Only its
+/// hash is stored; the link in the verification email keeps working too.
+model EmailVerificationCode {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash   String
+  expiresAt  DateTime
+  attempts   Int       @default(0)
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([userId, createdAt])
 }
