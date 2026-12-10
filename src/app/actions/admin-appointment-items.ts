@@ -30,7 +30,7 @@ import type { Locale } from '@/i18n/config';
 // AppointmentItem, and services/appointment-bill.ts adds it up.
 
 /** Item problems the editor can name; anything else is a booking error. */
-const ITEM_ERROR_CODES = ['REASON_REQUIRED', 'LABEL_REQUIRED', 'ITEM_NOT_FOUND', 'BOOKED_NOT_REMOVABLE', 'SERVICE_UNAVAILABLE', 'CANCELLED', 'PRICE_UNKNOWN'] as const;
+const ITEM_ERROR_CODES = ['REASON_REQUIRED', 'LABEL_REQUIRED', 'ITEM_NOT_FOUND', 'BOOKED_NOT_REMOVABLE', 'SERVICE_UNAVAILABLE', 'CANCELLED', 'PRICE_UNKNOWN', 'MINUTES_INVALID'] as const;
 type ItemErrorCode = (typeof ITEM_ERROR_CODES)[number];
 
 class ItemError extends Error {
@@ -187,6 +187,8 @@ async function writeBooking(
   const before = current.durationAtBooking ?? current.service.duration;
   const durationMin = Math.max(MIN_DURATION_MINUTES, before + input.deltaMinutes);
   const durationChanged = durationMin !== before;
+  // The board and the dialog hold a booking to 12 hours; a line never stretches it past that.
+  if (durationChanged && durationMin > MAX_LINE_MINUTES) throw new ItemError('MINUTES_INVALID');
   if (durationMin > before || input.requiresPatchTest) {
     const clashes = await describeAdminMoveClashes(tx, {
       appointmentId: current.id,

@@ -57,7 +57,7 @@ const billing: Localized<Messages['billing']> = {
       SERVICE_UNAVAILABLE: '不能加入此服務，請選擇其他服務。',
       CANCELLED: '已取消的預約不能修改帳單。',
       PRICE_INVALID: '請以英鎊輸入金額，例如 45 或 45.50。',
-      MINUTES_INVALID: '請輸入 0 至 720 的整數分鐘。',
+      MINUTES_INVALID: '請輸入整數分鐘；預約最長 12 小時。',
       PRICE_UNKNOWN: '此預約未有記錄價錢：請先填上價錢。',
     },
   },

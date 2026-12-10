@@ -366,6 +366,14 @@ test('a shortened booking never goes below the board\'s smallest block', async (
   assert.equal(state.appointment.durationAtBooking, 15);
 });
 
+test('a line never stretches a booking past 12 hours', async () => {
+  const { actions, state } = fixture();
+  const result = await actions.addAppointmentItem(custom({ durationMin: 700 }) as never);
+  assert.deepEqual(result, { success: false, error: 'Enter whole minutes; a booking runs at most 12 hours.' });
+  assert.equal(state.appointment.durationAtBooking, 45);
+  assert.equal(state.items.length, 0);
+});
+
 test('a cancelled booking\'s bill cannot change', async () => {
   const { actions, state } = fixture({ status: 'CANCELLED' });
   assert.deepEqual(await actions.addAppointmentItem(custom() as never), { success: false, error: 'A cancelled booking’s bill cannot be changed.' });

@@ -59,7 +59,7 @@ const billing = {
       SERVICE_UNAVAILABLE: 'That service cannot be added. Choose another one.',
       CANCELLED: 'A cancelled booking’s bill cannot be changed.',
       PRICE_INVALID: 'Enter an amount in pounds, e.g. 45 or 45.50.',
-      MINUTES_INVALID: 'Enter whole minutes, 0 to 720.',
+      MINUTES_INVALID: 'Enter whole minutes; a booking runs at most 12 hours.',
       PRICE_UNKNOWN: 'The booked price was not recorded: give it a price first.',
     },
   },
