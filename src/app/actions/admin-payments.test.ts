@@ -56,7 +56,7 @@ test('only an administrator can re-check a payment; nothing is asked otherwise',
 test('a re-check is audited and answered in the admin\'s language', async () => {
   const f = load();
   const result = await f.action.recheckAppointmentPayment('appt-1');
-  assert.deepEqual(result, { success: true, lines: ['The £20.00 deposit has been taken.', 'Refund of £20.00: accepted by Square, on its way to the customer'] });
+  assert.deepEqual(result, { success: true, lines: ['The £20.00 deposit has been taken.', 'Refund of £20.00: refunded (Square accepted it; the customer usually sees it within 2–3 working days)'] });
   assert.deepEqual(f.rechecked, ['appt-1']);
   assert.deepEqual(f.audits, [{
     actorUserId: 'admin-1', action: 'PAYMENT.RECHECKED', targetType: 'Appointment', targetId: 'appt-1',
@@ -66,7 +66,7 @@ test('a re-check is audited and answered in the admin\'s language', async () => 
   assert.deepEqual(f.googlePushes, [['appt-1']], 'and the deposit line of its Google Calendar event');
 
   const zh = await load({ locale: 'zh-HK' }).action.recheckAppointmentPayment('appt-1');
-  assert.deepEqual(zh, { success: true, lines: ['已收取 £20.00 訂金。', '£20.00 退款：Square 已接受，正退回給顧客'] });
+  assert.deepEqual(zh, { success: true, lines: ['已收取 £20.00 訂金。', '£20.00 退款：已退還（客人約 2–3 個工作天內收到）'] });
 });
 
 test('a re-check that fails says so and records nothing; a failed audit write does not hide the answer', async (t) => {
@@ -159,7 +159,7 @@ test('a refund Square has answered, one being sent, another booking\'s, or a fai
   t.mock.method(console, 'error', () => {});
   const f = loadSettle();
   assert.deepEqual(await f.action.markRefundSettledOutside('appt-2', 'r-pending'), {
-    success: false, error: 'Square has already answered for this refund (accepted by Square, on its way to the customer), so it cannot be marked as settled outside the website.',
+    success: false, error: 'Square has already answered for this refund (refunded (Square accepted it; the customer usually sees it within 2–3 working days)), so it cannot be marked as settled outside the website.',
   });
   assert.deepEqual(await f.action.markRefundSettledOutside('appt-2', 'r-unresolved'), {
     success: false, error: 'This refund is not on this booking any more. Close the booking and open it again.',

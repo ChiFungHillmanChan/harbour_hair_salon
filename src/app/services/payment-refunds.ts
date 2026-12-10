@@ -47,12 +47,18 @@ import { SquareGatewayError, type createSquareGateway } from './square-gateway';
  * took a deposit whose booking had already closed (or was never made) —
  * payment-reconciliation.ts refunds it in full. REQUEST_LAPSED: a deposit was
  * taken for a request nobody confirmed before its appointment ended —
- * pending-request-lapse.ts closes it and refunds it in full.
+ * pending-request-lapse.ts closes it and refunds it in full. STAFF_REFUND:
+ * staff refunded all or part of it without cancelling the booking
+ * (deposit-staff-refund.ts, plan §7b; the row's `note` says why).
+ * SQUARE_DASHBOARD: a full refund someone made in the Square Dashboard, recorded
+ * from Square's notice (square-webhook-events.ts) — never sent from here.
  */
-export type RefundReason = 'CUSTOMER_CANCELLED' | 'STAFF_CANCELLED' | 'SLOT_LOST' | 'LATE_CAPTURE' | 'REQUEST_LAPSED';
+export type RefundReason = 'CUSTOMER_CANCELLED' | 'STAFF_CANCELLED' | 'SLOT_LOST' | 'LATE_CAPTURE' | 'REQUEST_LAPSED' | 'STAFF_REFUND' | 'SQUARE_DASHBOARD';
 
 /** Every refund reason, in a stable order (Admin → Operations translates them). */
-export const REFUND_REASONS: readonly RefundReason[] = ['CUSTOMER_CANCELLED', 'STAFF_CANCELLED', 'SLOT_LOST', 'LATE_CAPTURE', 'REQUEST_LAPSED'];
+export const REFUND_REASONS: readonly RefundReason[] = [
+  'CUSTOMER_CANCELLED', 'STAFF_CANCELLED', 'SLOT_LOST', 'LATE_CAPTURE', 'REQUEST_LAPSED', 'STAFF_REFUND', 'SQUARE_DASHBOARD',
+];
 
 /**
  * Every state a PaymentRefund row can be in (the column is a plain string).
@@ -146,7 +152,8 @@ export async function refundableRemainderPence(db: RefundDb, attemptId: string):
  * Refuses (throws, so that transaction rolls back) anything above what is
  * still refundable — never more than was taken, less what is already
  * refunded or on its way. `requestedById`: the administrator, or null for the
- * customer or the system.
+ * customer or the system. `note`: staff's own reason (STAFF_REFUND only);
+ * stored on the row, never sent to Square.
  */
 export async function createRefundRequest(
   tx: RefundDb,
@@ -154,12 +161,13 @@ export async function createRefundRequest(
   amountPence: number,
   reason: RefundReason,
   requestedById: string | null,
+  note?: string,
 ): Promise<{ id: string; amountPence: number; idempotencyKey: string }> {
   if (!Number.isSafeInteger(amountPence) || amountPence <= 0) throw new Error('A refund must be a positive whole number of pence');
   const remainder = await refundableRemainderPence(tx, attempt.id);
   if (amountPence > remainder) throw new Error('A refund cannot exceed the deposit taken less what is already refunded');
   return tx.paymentRefund.create({
-    data: { attemptId: attempt.id, idempotencyKey: refundIdempotencyKey(), amountPence, status: 'REQUESTED', reason, requestedById },
+    data: { attemptId: attempt.id, idempotencyKey: refundIdempotencyKey(), amountPence, status: 'REQUESTED', reason, requestedById, ...(note ? { note } : {}) },
     select: { id: true, amountPence: true, idempotencyKey: true },
   });
 }

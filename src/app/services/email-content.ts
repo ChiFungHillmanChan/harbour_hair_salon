@@ -73,7 +73,7 @@ export function toEmailAppointment(input: LegacyEmailAppointment | EmailAppointm
 
 export type AppointmentEmailKind = 'REQUEST_RECEIVED' | 'SALON_ALERT' | 'CONFIRMATION' | 'CANCELLATION' | 'RESCHEDULE' | 'REMINDER' | 'REVIEW_REQUEST'
   | 'RESCHEDULE_REQUEST_RECEIVED' | 'SALON_RESCHEDULE_ALERT' | 'RESCHEDULE_DECLINED' | 'RESCHEDULE_LAPSED' | 'REQUEST_LAPSED'
-  | 'LATE_CANCELLED';
+  | 'LATE_CANCELLED' | 'DEPOSIT_REFUNDED';
 
 /** Kinds addressed to the salon (its address and language), never the customer. */
 export function isSalonEmailKind(kind: AppointmentEmailKind): boolean {
@@ -163,6 +163,13 @@ export type AppointmentEmailOptions = {
    * at the new time (Appointment.depositLockedAt), and a kept one says why.
    */
   depositLocked?: boolean;
+  /**
+   * DEPOSIT_REFUNDED only (plan §7b): the amount Square accepted to refund, in
+   * pence (all or part of the deposit), and our own refund row's id — it keys
+   * the email (one per refund) and dispatch checks the refund still counts.
+   */
+  refundedPence?: number;
+  refundId?: string;
 };
 
 /** "£20.00" in the email's language. */
@@ -482,6 +489,24 @@ export function appointmentEmailContent(
         cta: { label: t('reminder.cta'), href: url(locale, '/appointments') },
         links: calendarLinks(),
         footnotes: [lateArrival, ...eligibility, ...creditPaymentNote(appointment, locale), t('reminder.footnote'), t('calendar.attached')],
+      };
+    }
+    case 'DEPOSIT_REFUNDED': {
+      // Staff refunded all or part of the deposit and the booking stands
+      // (services/deposit-staff-refund.ts). Words: the depositRefund namespace.
+      const r = translator(locale, 'depositRefund');
+      const pence = typeof options.refundedPence === 'number' && Number.isSafeInteger(options.refundedPence) && options.refundedPence > 0
+        ? options.refundedPence : depositAmount(appointment.deposit);
+      if (pence === null) throw new Error('Deposit refund notification requires the refunded amount');
+      const amount = money(pence, locale);
+      return {
+        ...base,
+        subject: r('email.subject', { amount }),
+        preview: r('email.preview', { amount }),
+        eyebrow: r('email.eyebrow'), title: r('email.title'), intro: r('email.intro', { amount }),
+        details: [labels('service', service), labels('stylist', appointment.stylist.name), labels('date', date), labels('time', time), { label: r('email.refundedLabel'), value: amount }],
+        cta: { label: r('email.cta'), href: url(locale, '/appointments') },
+        footnotes: [r('timingCustomer'), r('email.footnote')],
       };
     }
     case 'REVIEW_REQUEST':

@@ -501,6 +501,30 @@ test('open notifications: a fresh read settles them; one about nothing of ours s
   assert.equal(h.event('e-new')?.processedAt, null, 'too young for the daily run');
 });
 
+// Plan §7b: a Square Dashboard refund notice left open (stored before the
+// webhook could record one, or its first delivery failed) is read from Square
+// and recorded by the daily run when it is a full refund; one in doubt stays open.
+test('an open refund notice no row knows is read from Square: a full Dashboard refund is recorded, a part one stays listed', async () => {
+  const h = harness({
+    appointments: [booking('full', 'CONFIRMED'), booking('part', 'CONFIRMED')],
+    attempts: [attempt({ id: 'full', appointmentId: 'full', status: 'CAPTURED', ...old }), attempt({ id: 'part', appointmentId: 'part', status: 'CAPTURED', ...old })],
+    events: [
+      { eventId: 'e-full', type: 'refund.created', objectId: 'sq-dash-full', receivedAt: minutes(-60), processedAt: null },
+      { eventId: 'e-part', type: 'refund.created', objectId: 'sq-dash-part', receivedAt: minutes(-60), processedAt: null },
+      { eventId: 'e-gone', type: 'refund.created', objectId: 'sq-unknown', receivedAt: minutes(-60), processedAt: null },
+    ],
+  });
+  h.square.refundsByKey.set('dashboard-1', { id: 'sq-dash-full', payment_id: 'pay-full', location_id: CONFIG.locationId, status: 'COMPLETED', amount_money: { amount: 2000, currency: 'GBP' } });
+  h.square.refundsByKey.set('dashboard-2', { id: 'sq-dash-part', payment_id: 'pay-part', location_id: CONFIG.locationId, status: 'COMPLETED', amount_money: { amount: 700, currency: 'GBP' } });
+  await h.reconciliation.reconcileAll();
+  assert.ok(h.event('e-full')?.processedAt);
+  assert.deepEqual(h.refunds('full').map((row) => [row.reason, row.status, row.squareRefundId]), [['SQUARE_DASHBOARD', 'COMPLETED', 'sq-dash-full']]);
+  assert.equal(h.event('e-part')?.processedAt, null, 'a part refund: staff decide');
+  assert.deepEqual(h.refunds('part'), []);
+  assert.equal(h.event('e-gone')?.processedAt, null, 'Square could not say: left for the next run');
+  assert.equal(h.square.calls.refund.length, 0, 'nothing is ever sent');
+});
+
 test('Re-check payment: one booking, at once, then what is true now', async () => {
   const h = harness({
     appointments: [booking('open', 'PENDING'), booking('declined', 'CANCELLED'), booking('paid', 'CANCELLED'), booking('none', 'CONFIRMED'), booking('prod', 'PENDING')],

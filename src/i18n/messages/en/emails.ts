@@ -108,7 +108,7 @@ const emails = {
   },
   /** What became of a card deposit when its booking closed (cancellation and request-lapsed mail). */
   deposit: {
-    refunding: 'Your {amount} deposit is being refunded. Most banks show refunds within 5–10 working days; some take up to 14.',
+    refunding: 'Your {amount} deposit is being refunded. You should usually see the refund within 2–3 working days; depending on your bank it can take up to 7–10 working days.',
     released: 'The {amount} hold on your card has been released — nothing was taken. Your bank may take a few days to remove it.',
     /** {hours}: DEPOSIT_REFUND_NOTICE_HOURS — the booking terms' reasons for keeping a deposit. */
     kept: 'The {amount} deposit is kept under our booking terms (a cancellation less than {hours} hours before the appointment, or a missed appointment).',

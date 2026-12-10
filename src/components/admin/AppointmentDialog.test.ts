@@ -39,6 +39,8 @@ const SERVICES = [
 const Recheck = () => null;
 /** "Mark refund as settled outside the website" (DepositSettleRefundButton.tsx has its own test). */
 const SettleOutside = () => null;
+/** "Refund deposit" without cancelling (DepositRefundButton.tsx has its own test). */
+const RefundDeposit = () => null;
 /** The consultation credit offer (ConsultationCreditOption.tsx has its own test). */
 const CreditOption = () => null;
 
@@ -70,6 +72,7 @@ function dialog(
     './RescheduleRequestActions': { RescheduleRequestActions: () => null },
     './DepositRecheckButton': { DepositRecheckButton: Recheck },
     './DepositSettleRefundButton': { DepositSettleRefundButton: SettleOutside },
+    './DepositRefundButton': { DepositRefundButton: RefundDeposit },
     './ConsultationCreditOption': {
       ConsultationCreditOption: CreditOption,
       useConsultationCreditPreview: (lookup: unknown) => { lookups.push(lookup); return creditPreview(lookup); },
@@ -250,27 +253,68 @@ async function pressCancel(nodes: Element[]) {
   return asked;
 }
 
-test('cancelling a confirmed booking with a taken deposit refunds it by default; unticking keeps it', async () => {
-  const { render, statusCalls } = dialog(depositTarget('CONFIRMED', { state: 'PAID', amountPence: 2000 }), {});
+// Plan §7b (2026-12-10): the refund box sat in the dialog body beside Save,
+// which never read it. It now appears only once Cancel booking is pressed, as
+// that step's own question; Save never refunds anything.
+const cancelStep = (nodes: Element[]) => nodes.find((node) => typeof node.type === 'function' && 'refundLabel' in node.props);
+
+test('cancelling a confirmed booking with a taken deposit asks refund-or-keep in its own step, refund ticked by default', async () => {
+  const { render, statusCalls, calls } = dialog(depositTarget('CONFIRMED', { state: 'PAID', amountPence: 2000 }), { edit: async () => ({ success: true }) });
   let nodes = render();
-  const chip = nodes.find((node) => typeof node.type === 'function' && 'deposit' in node.props);
+  const chip = nodes.find((node) => typeof node.type === 'function' && 'deposit' in node.props && 't' in node.props);
   assert.deepEqual(chip?.props.deposit, { state: 'PAID', amountPence: 2000 }, 'the deposit chip');
   assert.deepEqual(nodes.filter((node) => node.type === Recheck).map((node) => node.props), [{ appointmentId: 'appt-1' }], 'Re-check payment, next to the chip');
-  const box = nodes.find((node) => node.type === 'input' && node.props.type === 'checkbox');
-  assert.ok(box, 'the refund choice is offered');
-  assert.equal(box.props.checked, true, 'ticked by default');
-  assert.match(text(nodes), /Refund the £20\.00 deposit/);
-  assert.deepEqual(await pressCancel(nodes), ['Cancel Mei’s booking and refund the £20.00 deposit? This releases the appointment time.']);
-  assert.deepEqual(statusCalls.at(-1), ['appt-1', 'CANCELLED', { refundDeposit: true }]);
+  assert.deepEqual(nodes.filter((node) => node.type === RefundDeposit).map((node) => node.props),
+    [{ appointmentId: 'appt-1', customerName: 'Mei', bookingStatus: 'CONFIRMED', deposit: { state: 'PAID', amountPence: 2000 } }], 'Refund deposit, beside them');
+  assert.equal(nodes.find((node) => node.type === 'input' && node.props.type === 'checkbox'), undefined, 'no refund box beside Save any more');
+  assert.equal(cancelStep(nodes), undefined, 'and no cancel step until Cancel booking is pressed');
 
-  // A successful cancel closes the dialog; staff who keep the deposit untick first.
+  // Save edits the booking and nothing else: no refund flag, no status change.
+  await (submitButton(nodes).props.onClick as () => Promise<void>)();
+  assert.equal(calls.length, 1);
+  assert.equal('refundDeposit' in calls[0], false, 'Save never carries a refund');
+  assert.deepEqual(statusCalls, []);
+
+  const opened = dialog(depositTarget('CONFIRMED', { state: 'PAID', amountPence: 2000 }), {});
+  nodes = opened.render();
+  assert.deepEqual(await pressCancel(nodes), [], 'the step is the question: no browser popup');
+  assert.deepEqual(opened.statusCalls, [], 'nothing cancelled yet');
+  nodes = opened.render();
+  const step = cancelStep(nodes)!;
+  assert.ok(step, 'the refund-or-keep step is showing');
+  assert.equal(step.props.refund, true, 'ticked by default');
+  assert.equal(step.props.refundLabel, 'Refund the £20.00 deposit');
+  assert.equal(step.props.confirmText, 'Cancel Mei’s booking and refund the £20.00 deposit? This releases the appointment time.');
+  await (step.props.onConfirm as () => Promise<void>)();
+  assert.deepEqual(opened.statusCalls, [['appt-1', 'CANCELLED', { refundDeposit: true }]]);
+
+  // Staff who keep the deposit untick it in the step.
   const keeping = dialog(depositTarget('CONFIRMED', { state: 'PAID', amountPence: 2000 }), {});
+  await pressCancel(keeping.render());
+  (cancelStep(keeping.render())!.props.onRefundChange as (refund: boolean) => void)(false);
   nodes = keeping.render();
-  (nodes.find((node) => node.type === 'input' && node.props.type === 'checkbox')!.props.onChange as (event: unknown) => void)({ target: { checked: false } });
-  nodes = keeping.render();
-  assert.equal(nodes.find((node) => node.type === 'input' && node.props.type === 'checkbox')!.props.checked, false);
-  assert.deepEqual(await pressCancel(nodes), ['Cancel Mei’s booking and keep the £20.00 deposit? This releases the appointment time.']);
+  assert.equal(cancelStep(nodes)!.props.refund, false);
+  assert.equal(cancelStep(nodes)!.props.confirmText, 'Cancel Mei’s booking and keep the £20.00 deposit? This releases the appointment time.');
+  await (cancelStep(nodes)!.props.onConfirm as () => Promise<void>)();
   assert.deepEqual(keeping.statusCalls, [['appt-1', 'CANCELLED', { refundDeposit: false }]]);
+
+  // Back closes the step without cancelling.
+  const back = dialog(depositTarget('CONFIRMED', { state: 'PAID', amountPence: 2000 }), {});
+  await pressCancel(back.render());
+  (cancelStep(back.render())!.props.onBack as () => void)();
+  assert.equal(cancelStep(back.render()), undefined);
+  assert.deepEqual(back.statusCalls, []);
+});
+
+test('a confirmed visit whose time has passed starts the cancel step at keep (a no-show keeps its deposit)', async () => {
+  const past = { ...depositTarget('CONFIRMED', { state: 'PAID', amountPence: 2000 }), date: new Date(Date.now() - 60 * 60_000).toISOString() } as DialogTarget;
+  const { render, statusCalls } = dialog(past, {});
+  await pressCancel(render());
+  const step = cancelStep(render())!;
+  assert.equal(step.props.refund, false);
+  assert.match(step.props.help as string, /no-show keeps its deposit/);
+  await (step.props.onConfirm as () => Promise<void>)();
+  assert.deepEqual(statusCalls, [['appt-1', 'CANCELLED', { refundDeposit: false }]]);
 });
 
 test('cancelling a request releases its hold: no refund choice, and the dialog says so', async () => {

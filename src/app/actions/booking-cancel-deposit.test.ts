@@ -30,10 +30,10 @@ test('a customer cancelling a confirmed booking online gets the whole deposit ba
   ]);
   const english = f.render('CANCELLATION', 'en-GB');
   assert.deepEqual(english.details.at(-1), { label: 'Deposit', value: '£20.00 — being refunded' });
-  assert.equal(english.footnotes[0], 'Your £20.00 deposit is being refunded. Most banks show refunds within 5–10 working days; some take up to 14.');
+  assert.equal(english.footnotes[0], 'Your £20.00 deposit is being refunded. You should usually see the refund within 2–3 working days; depending on your bank it can take up to 7–10 working days.');
   const chinese = f.render('CANCELLATION', 'zh-HK');
   assert.deepEqual(chinese.details.at(-1), { label: '訂金', value: '£20.00——正在退款' });
-  assert.equal(chinese.footnotes[0], '你的 £20.00 訂金正在退還。大部分銀行會於 5 至 10 個工作天內顯示退款，部分銀行或需長達 14 個工作天。');
+  assert.equal(chinese.footnotes[0], '你的 £20.00 訂金正在退還。你一般 2–3 個工作天內會收到退款；視乎銀行，最長可能要 7–10 個工作天。');
   assert.equal(f.counts.invalidations, 1);
   assert.equal(f.counts.dispatches, 1);
 });

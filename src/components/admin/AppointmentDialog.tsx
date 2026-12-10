@@ -11,6 +11,8 @@ import { RescheduleRequestActions } from './RescheduleRequestActions';
 import { DepositChip } from './DepositChip';
 import { DepositRecheckButton } from './DepositRecheckButton';
 import { DepositSettleRefundButton } from './DepositSettleRefundButton';
+import { DepositRefundButton } from './DepositRefundButton';
+import { CancelDepositStep } from './CancelDepositStep';
 import {
   ConsultationCreditOption,
   useConsultationCreditPreview,
@@ -113,6 +115,8 @@ type DialogForm = {
   priceChange: AdminQuote | null;
   /** Cancelling a confirmed booking whose deposit was taken: refund it (ticked by default; unticked for a no-show) or keep it. */
   refundDeposit: boolean;
+  /** "Cancel booking" pressed on a booking with a taken deposit: its refund-or-keep step is showing (CancelDepositStep). */
+  cancelStep?: boolean;
   /**
    * The admin's own tick or untick of "Consultation credit — deduct from this
    * booking", with the question (customer, service, time) it was made on.
@@ -151,6 +155,7 @@ export function AppointmentDialog({
 }) {
   const t = useT('adminSchedule');
   const tp = useT('pricing');
+  const tr = useT('depositRefund');
   const locale = useLocale();
   const isEdit = target.mode === 'edit';
   // New bookings and service changes may only use options open to new bookings.
@@ -354,7 +359,9 @@ export function AppointmentDialog({
 
   const cancelBooking = async () => {
     if (target.mode !== 'edit' || saving) return;
-    if (!window.confirm(cancelConfirmText())) return;
+    // A taken deposit: the refund-or-keep choice is the confirmation step (plan §7b).
+    if (keepChoice && !form.cancelStep) return update({ cancelStep: true });
+    if (!keepChoice && !window.confirm(cancelConfirmText())) return;
     setSaving(true);
     setError(null);
     try {
@@ -534,6 +541,7 @@ export function AppointmentDialog({
               {/* A refund Square has not confirmed, which staff refunded themselves (Square Dashboard or cash).
                   Mounted for any deposit, so its answer outlives the refresh that drops the refund. */}
               {deposit && <DepositSettleRefundButton appointmentId={target.appointmentId} refund={deposit.refundToSettle ?? null} />}
+              {deposit && <DepositRefundButton appointmentId={target.appointmentId} customerName={target.customerName} bookingStatus={target.status} deposit={deposit} />}
               {/* How staff reach the customer about this booking: tap to call or email. */}
               {target.customerPhone || target.customerEmail ? (
                 <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-zinc-700">
@@ -722,15 +730,6 @@ export function AppointmentDialog({
             <textarea id="appt-notes" rows={2} className={inputClass} value={notes} onChange={(event) => update({ notes: event.target.value })} placeholder={t('dialog.notesPlaceholder')} />
           </div>
 
-          {keepChoice && deposit && (
-            <div className="rounded border border-zinc-200 bg-zinc-50 px-3 py-3">
-              <label className="flex items-center gap-2 text-sm text-zinc-800">
-                <input type="checkbox" checked={refundDeposit} onChange={(event) => update({ refundDeposit: event.target.checked })} />
-                {t('deposit.refund', { amount: formatPrice(deposit.amountPence) })}
-              </label>
-              <p className="mt-1 text-xs text-zinc-500">{visitPassed ? t('deposit.noShowHelp') : target.mode === 'edit' && target.depositLocked ? t('deposit.lockedHelp', { hours: DEPOSIT_REFUND_NOTICE_HOURS }) : t('deposit.refundHelp', { hours: DEPOSIT_REFUND_NOTICE_HOURS })}</p>
-            </div>
-          )}
           {isEdit && target.status === 'PENDING' && deposit?.state === 'HELD' && (
             <p className="text-xs text-zinc-500">{t('deposit.releaseNote', { amount: formatPrice(deposit.amountPence) })}</p>
           )}
@@ -749,6 +748,21 @@ export function AppointmentDialog({
           )}
         </div>
 
+        {keepChoice && deposit && form.cancelStep && (
+          <CancelDepositStep
+            title={t('dialog.cancelBooking')}
+            confirmLabel={t('dialog.cancelBooking')}
+            backLabel={tr('panel.back')}
+            refundLabel={t('deposit.refund', { amount: formatPrice(deposit.amountPence) })}
+            refund={refundDeposit}
+            onRefundChange={(refund) => update({ refundDeposit: refund })}
+            help={visitPassed ? t('deposit.noShowHelp') : target.mode === 'edit' && target.depositLocked ? t('deposit.lockedHelp', { hours: DEPOSIT_REFUND_NOTICE_HOURS }) : t('deposit.refundHelp', { hours: DEPOSIT_REFUND_NOTICE_HOURS })}
+            confirmText={cancelConfirmText()}
+            saving={saving}
+            onConfirm={cancelBooking}
+            onBack={() => update({ cancelStep: false })}
+          />
+        )}
         <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-zinc-200 bg-white px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5">
           {isEdit && (target.status === 'PENDING' || target.status === 'CONFIRMED') && (
             <button type="button" disabled={saving} onClick={cancelBooking} className="mr-auto rounded border border-red-300 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50">
