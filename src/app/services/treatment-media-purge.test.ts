@@ -182,3 +182,14 @@ test('erasure purge: every file of the customer, deleted ones too, or a refusal 
   assert.deepEqual(await purgeCustomerMediaObjects('amy', { db: world.db, storage: null }), { ok: false, reason: 'STORAGE_NOT_CONFIGURED', failed: 3, total: 3 });
   assert.deepEqual(await purgeCustomerMediaObjects('nobody', { db: world.db, storage: null }), { ok: true, keys: [] }, 'no files: nothing to ask storage');
 });
+
+test('erasure purge deletes nothing while an upload link is still live, and says so', async () => {
+  const world = fixture();
+  world.customer('amy', { records: [dayBefore(NOW)], files: 1 });
+  world.media.push({ id: 'live', recordId: 'amy-r0', storageKey: 'customers/amy/amy-r0/live.jpg', status: 'PENDING', deletedAt: null, createdAt: new Date(NOW.getTime() - 60_000) });
+  const storage = fakeStorage();
+  assert.deepEqual(await purgeCustomerMediaObjects('amy', { db: world.db, storage: storage.storage, now: NOW }), { ok: false, reason: 'UPLOAD_IN_PROGRESS', failed: 0, total: 2 });
+  assert.deepEqual(storage.attempts, []);
+  const later = new Date(NOW.getTime() + 10 * 60_000);
+  assert.equal((await purgeCustomerMediaObjects('amy', { db: world.db, storage: storage.storage, now: later })).ok, true, 'once the link has expired');
+});

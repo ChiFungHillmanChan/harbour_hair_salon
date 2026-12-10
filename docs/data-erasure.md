@@ -37,7 +37,10 @@ included, each up to three tries. Only when storage has confirmed all of them
 does the database transaction run. If any file could not be deleted, or no
 storage is configured while the customer has files, **nothing is erased** and
 the admin is told how many failed: try again a few minutes later (nothing is
-ever skipped silently). If a photo was added between the file deletion and the
+ever skipped silently). While a photo or video is still uploading (its 5-minute
+upload link still works) nothing is deleted either, and the admin is told to
+try again in a few minutes: a file arriving after the erasure could never be
+found again (security review 2026-12-10). If a photo was added between the file deletion and the
 transaction, the erasure stops with "changed" and a retry deletes it too.
 
 ## What the tool does (one database transaction)

@@ -9,6 +9,7 @@ import { resolveSalonDateTime, SALON_DATE_RE } from '@/app/services/salon-time';
 import { loadAppointmentRecordSummary } from '@/app/services/customer-record';
 import { removeStoredObjects } from '@/app/services/treatment-media-purge';
 import { getMediaStorage } from '@/app/lib/media-storage';
+import { isUploadInFlight } from '@/app/lib/media-limits';
 import { getActionT } from '@/i18n/request';
 
 // Admin → Customers → a customer's record (plan §4): treatment records (what
@@ -21,7 +22,7 @@ export type TreatmentActionResult = { success: true; id?: string } | { success: 
 
 type ErrorCode =
   | 'UNAUTHORIZED' | 'INVALID' | 'NOT_FOUND' | 'APPOINTMENT_MISMATCH' | 'STYLIST_NOT_FOUND'
-  | 'STORAGE_NOT_CONFIGURED' | 'DELETE_FAILED' | 'FAILED';
+  | 'STORAGE_NOT_CONFIGURED' | 'DELETE_FAILED' | 'UPLOAD_IN_PROGRESS' | 'FAILED';
 
 async function refuse(code: ErrorCode): Promise<TreatmentActionResult> {
   const t = await getActionT('customerRecords');
@@ -122,8 +123,10 @@ export async function deleteTreatmentRecord(recordId: string): Promise<Treatment
   if (!actor) return refuse('UNAUTHORIZED');
   if (typeof recordId !== 'string' || !recordId) return refuse('INVALID');
   try {
-    const record = await prisma.treatmentRecord.findUnique({ where: { id: recordId }, select: { userId: true, media: { select: { storageKey: true } } } });
+    const record = await prisma.treatmentRecord.findUnique({ where: { id: recordId }, select: { userId: true, media: { select: { storageKey: true, status: true, deletedAt: true, createdAt: true } } } });
     if (!record) return refuse('NOT_FOUND');
+    // An upload link that still works could land a file after its row is gone.
+    if (record.media.some((row) => isUploadInFlight(row))) return refuse('UPLOAD_IN_PROGRESS');
     const keys = record.media.map((row) => row.storageKey);
     if (keys.length > 0) {
       const storage = getMediaStorage();
@@ -131,10 +134,16 @@ export async function deleteTreatmentRecord(recordId: string): Promise<Treatment
       const { failed } = await removeStoredObjects(storage, keys);
       if (failed.length) return refuse('DELETE_FAILED');
     }
-    await prisma.$transaction(async (tx) => {
+    const deleted = await prisma.$transaction(async (tx) => {
+      // A photo started since the files were deleted: its file was not, so
+      // the record stays and staff try again in a few minutes.
+      const now = await tx.treatmentMedia.findMany({ where: { recordId }, select: { storageKey: true } });
+      if (now.some((row) => !keys.includes(row.storageKey))) return false;
       await tx.treatmentRecord.delete({ where: { id: recordId } });
       await appendAuditEvent({ actorUserId: actor, action: 'TREATMENT_RECORD.DELETED', targetType: 'TreatmentRecord', targetId: recordId, metadata: { customerId: record.userId, files: keys.length } }, tx);
+      return true;
     });
+    if (!deleted) return refuse('UPLOAD_IN_PROGRESS');
     return { success: true };
   } catch (error) {
     console.error('Deleting a treatment record failed:', error instanceof Error ? error.name : 'unknown');

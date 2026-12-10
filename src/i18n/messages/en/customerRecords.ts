@@ -141,11 +141,13 @@ const customerRecords = {
     NOT_UPLOADED: 'The file did not arrive in storage. Try again.',
     UPLOAD_FAILED: 'The upload failed. Try again.',
     DELETE_FAILED: 'Storage did not confirm the deletion, so nothing was changed. Try again.',
+    UPLOAD_IN_PROGRESS: 'A photo or video is still uploading. Nothing was deleted: try again in a few minutes.',
     FAILED: 'Something went wrong. Try again.',
   },
   erasure: {
     mediaFailed: 'Treatment photos or videos could not be deleted from storage ({failed} of {total}). Nothing was erased: try again in a few minutes.',
     storageMissing: 'This customer has treatment photos or videos, but photo storage is not set up, so they cannot be deleted. Nothing was erased: set up storage first.',
+    uploadInProgress: 'A treatment photo or video for this customer is still uploading. Nothing was erased: try again in a few minutes.',
   },
 } satisfies MessageTree;
 

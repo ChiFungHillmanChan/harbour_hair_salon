@@ -137,11 +137,13 @@ const customerRecords: Localized<Messages['customerRecords']> = {
     NOT_UPLOADED: '檔案未到達儲存空間，請再試一次。',
     UPLOAD_FAILED: '上載失敗，請再試一次。',
     DELETE_FAILED: '儲存空間未確認刪除，因此沒有任何改動，請再試一次。',
+    UPLOAD_IN_PROGRESS: '仍有相片或短片正在上載，沒有刪除任何資料：請過幾分鐘再試。',
     FAILED: '發生錯誤，請再試一次。',
   },
   erasure: {
     mediaFailed: '未能從儲存空間刪除護理相片或短片（{total} 個中有 {failed} 個失敗）。沒有刪除任何資料：請過幾分鐘再試。',
     storageMissing: '此客人有護理相片或短片，但未設定相片儲存，因此無法刪除。沒有刪除任何資料：請先設定儲存空間。',
+    uploadInProgress: '此客戶仍有護理相片或短片正在上載，沒有刪除任何資料：請過幾分鐘再試。',
   },
 };
 
