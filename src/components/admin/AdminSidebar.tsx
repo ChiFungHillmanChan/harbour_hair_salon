@@ -23,6 +23,7 @@ const NAV_LINKS: { href: string; label: MessageKey<Messages['admin']> }[] = [
   { href: '/admin/offers', label: 'nav.offers' },
   { href: '/admin/reviews', label: 'nav.reviews' },
   { href: '/admin/blog', label: 'nav.journal' },
+  { href: '/admin/customers', label: 'nav.customers' },
   { href: '/admin/users', label: 'nav.users' },
   { href: '/admin/settings', label: 'nav.settings' },
   { href: '/admin/integrations', label: 'nav.integrations' },

@@ -49,6 +49,13 @@ function seed(): Rows {
       { id: 'g-no-show', appointmentId: 'a-no-show', syncedHash: 'h-no-show', removed: false },
       { id: 'g-ben', appointmentId: 'b-1', syncedHash: 'h-ben', removed: false },
     ],
+    // Treatment records and their photos (plan §4); files live in object storage.
+    treatmentRecord: [{ id: 'tr-1', userId: 'customer-1' }, { id: 'tr-ben', userId: 'other' }],
+    treatmentMedia: [
+      { id: 'tm-1', recordId: 'tr-1', storageKey: 'customers/customer-1/tr-1/a.jpg' },
+      { id: 'tm-2', recordId: 'tr-1', storageKey: 'customers/customer-1/tr-1/b.mp4' },
+      { id: 'tm-ben', recordId: 'tr-ben', storageKey: 'customers/other/tr-ben/c.jpg' },
+    ],
     auditEvent: [],
   };
 }
@@ -96,7 +103,13 @@ function table(rows: Rows, name: string, counts: Record<string, number>) {
   };
 }
 
-function fixture(options: { role?: 'ADMIN' | 'USER'; resend?: 'ok' | 'not-found' | 'error' | 'throws' | 'hangs'; beforeWrite?: (rows: Rows) => void } = {}) {
+function fixture(options: {
+  role?: 'ADMIN' | 'USER'; resend?: 'ok' | 'not-found' | 'error' | 'throws' | 'hangs'; beforeWrite?: (rows: Rows) => void;
+  /** What deleting the customer's stored files answers (services/treatment-media-purge.ts). */
+  purge?: 'ok' | 'failed' | 'no-storage';
+  /** Runs after the files were deleted, before the erasure's transaction. */
+  afterPurge?: (rows: Rows) => void;
+} = {}) {
   let rows = seed();
   const counts = { reads: 0, writes: 0 };
   const removed: unknown[] = [];
@@ -118,8 +131,17 @@ function fixture(options: { role?: 'ADMIN' | 'USER'; resend?: 'ok' | 'not-found'
       googleRowsMarkedInTransaction = inTransaction;
       return table(rows, 'googleCalendarEvent', counts).updateMany(args);
     } },
+    treatmentRecord: { ...table(rows, 'treatmentRecord', counts), deleteMany: async (args: { where: Record<string, unknown> }) => {
+      // Cascade, like the schema: a record's media rows go with it.
+      const gone = rows.treatmentRecord.filter((row) => matches(row, args.where)).map((row) => row.id);
+      rows.treatmentMedia = rows.treatmentMedia.filter((row) => !gone.includes(row.recordId as string));
+      return table(rows, 'treatmentRecord', counts).deleteMany(args);
+    } },
+    treatmentMedia: table(rows, 'treatmentMedia', counts),
     auditEvent: table(rows, 'auditEvent', counts),
   });
+  // Files deleted from storage, and whether the erasure's transaction had begun writing.
+  const purged: { userId: string; keys: string[]; afterWrites: number }[] = [];
   const actions = loadServerModule<typeof import('./admin-erasure')>('src/app/actions/admin-erasure.ts', {
     '@/app/lib/session': { verifySession: async () => ({ userId: 'admin-1', role: options.role ?? 'ADMIN' }) },
     '@/app/lib/password': { hashPassword: async (secret: string) => `unusable:${secret.length}:${Math.random()}` },
@@ -132,6 +154,15 @@ function fixture(options: { role?: 'ADMIN' | 'USER'; resend?: 'ok' | 'not-found'
     '@/app/services/stylist-ical-cache': {
       scheduleGoogleCalendarPush: (ids?: string[]) => { googlePushes.push({ ids: ids && [...ids], inTransaction }); },
     },
+    '@/app/services/treatment-media-purge': { purgeCustomerMediaObjects: async (userId: string) => {
+      const recordIds = rows.treatmentRecord.filter((row) => row.userId === userId).map((row) => row.id);
+      const keys = rows.treatmentMedia.filter((row) => recordIds.includes(row.recordId)).map((row) => String(row.storageKey));
+      if (options.purge === 'failed') return { ok: false, reason: 'DELETE_FAILED', failed: 1, total: keys.length };
+      if (options.purge === 'no-storage') return { ok: false, reason: 'STORAGE_NOT_CONFIGURED', failed: keys.length, total: keys.length };
+      purged.push({ userId, keys, afterWrites: counts.writes });
+      options.afterPurge?.(rows);
+      return { ok: true, keys };
+    } },
     'next/cache': { revalidatePath: () => undefined },
     resend: { Resend: class {
       contacts = { remove: async (payload: unknown) => {
@@ -144,7 +175,7 @@ function fixture(options: { role?: 'ADMIN' | 'USER'; resend?: 'ok' | 'not-found'
       } };
     } },
   });
-  return { actions, rows: () => rows, counts, removed, googlePushes, googleRowsMarkedInTransaction: () => googleRowsMarkedInTransaction };
+  return { actions, rows: () => rows, counts, removed, googlePushes, purged, googleRowsMarkedInTransaction: () => googleRowsMarkedInTransaction };
 }
 
 const user = (rows: Rows, id: string) => rows.user.find((row) => row.id === id)!;
@@ -243,10 +274,50 @@ test('erasure anonymises the account, removes sign-in routes and free text, and 
   assert.equal(rows.auditEvent.length, 1);
   const audit = rows.auditEvent[0];
   assert.deepEqual([audit.actorUserId, audit.action, audit.targetType, audit.targetId], ['admin-1', 'USER.ERASED', 'User', 'customer-1']);
-  assert.deepEqual(JSON.parse(String(audit.metadataJson)), { appointments: 3, notifications: 3, linkedAccounts: 1, resetLinks: 2, reviews: 1 });
+  assert.deepEqual(JSON.parse(String(audit.metadataJson)), { appointments: 3, notifications: 3, linkedAccounts: 1, resetLinks: 2, reviews: 1, treatmentRecords: 1, mediaFiles: 2 });
   assert.doesNotMatch(String(audit.metadataJson), /amy|Amy|07000|ammonia/, 'the audit copies no personal data');
 
   assert.deepEqual(await f.actions.eraseCustomerData('customer-1', 'amy@example.com'), error('ALREADY_ERASED'));
+});
+
+test('treatment photos leave storage BEFORE any row changes; then their records, notes and consent go', async () => {
+  const f = fixture();
+  user(f.rows(), 'customer-1').customerNotes = 'Sensitive to PPD';
+  user(f.rows(), 'customer-1').mediaConsentAt = new Date('2099-01-01');
+  assert.equal((await f.actions.eraseCustomerData('customer-1', 'amy@example.com')).success, true);
+  assert.deepEqual(f.purged, [{ userId: 'customer-1', keys: ['customers/customer-1/tr-1/a.jpg', 'customers/customer-1/tr-1/b.mp4'], afterWrites: 0 }]);
+  const rows = f.rows();
+  assert.deepEqual(rows.treatmentRecord.map((row) => row.id), ['tr-ben'], 'only the other customer’s record remains');
+  assert.deepEqual(rows.treatmentMedia.map((row) => row.id), ['tm-ben']);
+  assert.equal(user(rows, 'customer-1').customerNotes, null);
+  assert.equal(user(rows, 'customer-1').mediaConsentAt, null);
+});
+
+test('when storage does not delete every file, nothing at all is erased and the admin is told to retry', async () => {
+  const tr = translator('en-GB', 'customerRecords');
+  const failed = fixture({ purge: 'failed' });
+  assert.deepEqual(await failed.actions.eraseCustomerData('customer-1', 'amy@example.com'), { success: false, error: tr('erasure.mediaFailed', { failed: 1, total: 2 }) });
+  assert.equal(failed.counts.writes, 0);
+  assert.equal(user(failed.rows(), 'customer-1').name, 'Amy Lee');
+  assert.equal(failed.rows().treatmentRecord.length, 2);
+  const noStorage = fixture({ purge: 'no-storage' });
+  assert.deepEqual(await noStorage.actions.eraseCustomerData('customer-1', 'amy@example.com'), { success: false, error: tr('erasure.storageMissing') });
+  assert.equal(noStorage.counts.writes, 0);
+});
+
+test('a refused request never deletes a file', async () => {
+  const f = fixture();
+  assert.deepEqual(await f.actions.eraseCustomerData('customer-1', 'amy@example.co'), error('CONFIRMATION_MISMATCH'));
+  f.rows().appointment.push({ id: 'a-soon', userId: 'customer-1', status: 'CONFIRMED', date: new Date('2099-09-05T10:00:00Z'), notes: null });
+  assert.equal((await f.actions.eraseCustomerData('customer-1', 'amy@example.com')).success, false);
+  assert.deepEqual(f.purged, []);
+});
+
+test('a photo added between the file deletion and the transaction stops the erasure (no file left without its row)', async () => {
+  const f = fixture({ afterPurge: (rows) => { rows.treatmentMedia.push({ id: 'tm-late', recordId: 'tr-1', storageKey: 'customers/customer-1/tr-1/late.jpg' }); } });
+  assert.deepEqual(await f.actions.eraseCustomerData('customer-1', 'amy@example.com'), error('CHANGED'));
+  assert.equal(user(f.rows(), 'customer-1').name, 'Amy Lee');
+  assert.ok(f.rows().treatmentMedia.some((row) => row.id === 'tm-late'), 'its row stays, so a retry deletes its file');
 });
 
 test('after the erasure commits, the customer\'s Google Calendar copies are re-rendered with the anonymised name', async () => {

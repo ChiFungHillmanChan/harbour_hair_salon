@@ -76,6 +76,7 @@ function dialog(
     './DepositSettleRefundButton': { DepositSettleRefundButton: SettleOutside },
     './DepositRefundButton': { DepositRefundButton: RefundDeposit },
     './AppointmentItemsEditor': { AppointmentItemsEditor: ItemsEditor },
+    './customers/CustomerRecordSummary': { CustomerRecordSummary: () => null },
     './ConsultationCreditOption': {
       ConsultationCreditOption: CreditOption,
       useConsultationCreditPreview: (lookup: unknown) => { lookups.push(lookup); return creditPreview(lookup); },

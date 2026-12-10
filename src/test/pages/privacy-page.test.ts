@@ -14,6 +14,7 @@ import { EMAIL_SEND_DAILY_POLICY } from '../../app/lib/rate-limit';
 import { LATE_ARRIVAL_CANCEL_MINUTES } from '../../app/lib/booking-constants';
 import { GOOGLE_RETENTION_MONTHS } from '../../app/services/google-calendar-push';
 import { GOOGLE_DIARY_RETENTION_DAYS } from '../../app/services/google-diary-classify';
+import { TREATMENT_MEDIA_RETENTION_MONTHS } from '../../app/services/treatment-media-purge';
 
 type Element = { type: unknown; props: Record<string, unknown> };
 
@@ -198,3 +199,17 @@ for (const locale of ['en-GB', 'zh-HK'] as const) {
     assert.ok(page.text.includes(tierUse), page.text.slice(0, 200));
   });
 }
+// Plan §4 (owner decision 2026-12-10): treatment photos and videos, with consent, staff only.
+test('the notice covers treatment records, photos and videos: consent, staff only, EU storage, 2 years after the last visit, erased on request', async () => {
+  assert.equal(TREATMENT_MEDIA_RETENTION_MONTHS / 12, 2);
+  const en = (await privacyPage('en-GB')).text;
+  assert.ok(en.includes('With your consent, they may also take photos or short videos of your hair'));
+  assert.ok(en.includes('Only our staff can see them'));
+  assert.ok(en.includes('a private storage space in the European Union (R2)'));
+  assert.ok(en.includes(`up to ${TREATMENT_MEDIA_RETENTION_MONTHS / 12} years after your last visit, then deleted automatically`));
+  assert.ok(en.includes('If you ask us to delete your account, or to delete them sooner, we delete them straight away.'));
+  const zh = (await privacyPage('zh-HK')).text;
+  assert.ok(zh.includes('在你同意的情況下'));
+  assert.ok(zh.includes(`最多保存至你最後一次到訪後 ${TREATMENT_MEDIA_RETENTION_MONTHS / 12} 年`));
+  assert.ok(zh.includes('只有本店員工可以查看'));
+});

@@ -30,6 +30,7 @@ const admin = {
     offers: 'Offers',
     reviews: 'Reviews',
     journal: 'Journal',
+    customers: 'Customers',
     users: 'Admin Users',
     settings: 'Site Settings',
     integrations: 'Integrations',

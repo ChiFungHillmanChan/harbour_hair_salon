@@ -4,6 +4,9 @@ import { NextRequest } from 'next/server';
 import { loadServerModule } from '../../../../test/load-server-module';
 import { OPERATIONS_MESSAGES } from '../../../services/operations-messages';
 
+/** The treatment-record retention step (services/treatment-media-purge.ts), stubbed. */
+const RETENTION = { customers: 0, records: 0, files: 0, failedFiles: 0, noStorage: 0, staleUploads: 0, outOfTime: false };
+
 test('housekeeping runs by default, needs authentication, and stops only when explicitly switched off', async () => {
   const previous = { cron: process.env.CRON_SECRET, housekeeping: process.env.HOUSEKEEPING_ENABLED, notifications: process.env.NOTIFICATIONS_ENABLED };
   process.env.CRON_SECRET = 'fixture-secret';
@@ -28,6 +31,7 @@ test('housekeeping runs by default, needs authentication, and stops only when ex
         renews.push(input.renew);
         return { skipped: 'disabled' };
       } },
+      '@/app/services/treatment-media-purge': { runTreatmentRetention: async () => RETENTION },
     });
     const request = new NextRequest('https://example.invalid/api/cron/housekeeping', { headers: { authorization: 'Bearer fixture-secret' } });
     assert.equal((await route.GET(new NextRequest(request.url))).status, 401);
@@ -45,7 +49,7 @@ test('housekeeping runs by default, needs authentication, and stops only when ex
     // With email sending (and so the notifications cron) still off, unanswered
     // booking requests whose time has passed are closed here; card deposits
     // are reconciled last, on the same wake.
-    assert.deepEqual(await response.json(), { scrubbed: 1, requestsLapsed: 2, requestLapseFailed: 0, payments: reconciled, googleCalendar: { skipped: 'disabled' } });
+    assert.deepEqual(await response.json(), { scrubbed: 1, requestsLapsed: 2, requestLapseFailed: 0, payments: reconciled, googleCalendar: { skipped: 'disabled' }, treatmentRetention: RETENTION });
     // The Google Calendar run comes last, so the lapses above reach Google in the same wake.
     // The reply deadline (2026-12-10) is read from the live settings right before the lapses.
     assert.deepEqual(order, ['retention', 'reply-hours', 'lapse', 'payments', 'google:daily']);
@@ -78,11 +82,12 @@ test('a failing booking-request lapse never hides a successful housekeeping run'
       '@/app/services/pending-reply-deadline': { readPendingResponseHours: async () => 24 },
       '@/app/services/payment-reconciliation': { reconcilePayments: async () => { reconciled++; throw new Error('database unavailable'); } },
       '@/app/services/google-calendar-job': { runGoogleCalendarJob: async () => { google++; throw new Error('database unavailable'); } },
+      '@/app/services/treatment-media-purge': { runTreatmentRetention: async () => { throw new Error('database unavailable'); } },
     });
     const response = await route.GET(new NextRequest('https://example.invalid/api/cron/housekeeping', { headers: { authorization: 'Bearer fixture-secret' } }));
     assert.equal(response.status, 200);
     // A failing lapse does not stop the payment checks or the Google Calendar run, and none fails the run.
-    assert.deepEqual(await response.json(), { scrubbed: 0, requestsLapsed: 0, requestLapseFailed: 1, payments: { failed: 1 }, googleCalendar: { error: true } });
+    assert.deepEqual(await response.json(), { scrubbed: 0, requestsLapsed: 0, requestLapseFailed: 1, payments: { failed: 1 }, googleCalendar: { error: true }, treatmentRetention: { failed: 1 } });
     assert.equal(reconciled, 1);
     assert.equal(google, 1);
   } finally {
@@ -107,6 +112,7 @@ test('a failing retention run still lets the lapses, payment checks and Google r
       '@/app/services/pending-reply-deadline': { readPendingResponseHours: async () => 24 },
       '@/app/services/payment-reconciliation': { reconcilePayments: async () => { order.push('payments'); return reconciled; } },
       '@/app/services/google-calendar-job': { runGoogleCalendarJob: async () => { order.push('google:daily'); return { skipped: 'disabled' }; } },
+      '@/app/services/treatment-media-purge': { runTreatmentRetention: async () => RETENTION },
     });
     const response = await route.GET(new NextRequest('https://example.invalid/api/cron/housekeeping', { headers: { authorization: 'Bearer fixture-secret' } }));
     // None of the later steps depends on retention: a lost day of reconciliation or channel renewal is not worth it.
@@ -114,7 +120,7 @@ test('a failing retention run still lets the lapses, payment checks and Google r
     // Still a failed run in Vercel's cron log (the housekeeping job row records it too).
     assert.equal(response.status, 503);
     assert.deepEqual(await response.json(), {
-      error: 'Housekeeping failed', requestsLapsed: 1, requestLapseFailed: 0, payments: reconciled, googleCalendar: { skipped: 'disabled' },
+      error: 'Housekeeping failed', requestsLapsed: 1, requestLapseFailed: 0, payments: reconciled, googleCalendar: { skipped: 'disabled' }, treatmentRetention: RETENTION,
     });
   } finally {
     for (const [key, value] of Object.entries({ CRON_SECRET: previous.cron, HOUSEKEEPING_ENABLED: previous.housekeeping })) {
@@ -171,6 +177,7 @@ function housekeepingWithRealJob(options: { enabled: boolean; channelThrows?: bo
     '@/app/services/pending-reply-deadline': { readPendingResponseHours: async () => 24 },
     '@/app/services/payment-reconciliation': { reconcilePayments: async () => { order.push('payments'); return { skipped: true }; } },
     '@/app/services/google-calendar-job': job,
+    '@/app/services/treatment-media-purge': { runTreatmentRetention: async () => RETENTION },
   });
   const get = () => route.GET(new NextRequest('https://example.invalid/api/cron/housekeeping', { headers: { authorization: 'Bearer fixture-secret' } }));
   return { get, order, jobRows, counts };
@@ -214,4 +221,26 @@ test('a watch channel that cannot be made is recorded in the google-calendar-dai
 test('housekeeping has room for the payment checks and the Google push and pull', async () => {
   const route = await import('./route');
   assert.ok(route.maxDuration >= 300);
+});
+
+test('treatment-record retention runs on the same daily wake, behind the same kill-switch', async () => {
+  await withHousekeepingEnv(async () => {
+    const calls: { deadline?: number }[] = [];
+    const route = loadServerModule<{ GET(request: NextRequest): Promise<Response> }>('src/app/api/cron/housekeeping/route.ts', {
+      '@/app/services/housekeeping-service': { runHousekeeping: async () => ({ scrubbed: 0 }) },
+      '@/app/services/pending-request-lapse': { lapseStartedPendingRequests: async () => ({ lapsed: 0, failed: 0 }) },
+      '@/app/services/payment-reconciliation': { reconcilePayments: async () => ({ skipped: true }) },
+      '@/app/services/google-calendar-job': { runGoogleCalendarJob: async () => ({ skipped: 'disabled' }) },
+      '@/app/services/treatment-media-purge': { runTreatmentRetention: async (options: { deadline?: number }) => { calls.push(options); return RETENTION; } },
+    });
+    const get = () => route.GET(new NextRequest('https://example.invalid/api/cron/housekeeping', { headers: { authorization: 'Bearer fixture-secret' } }));
+    process.env.HOUSEKEEPING_ENABLED = 'false';
+    await get();
+    assert.equal(calls.length, 0, 'switched off: nothing runs');
+    delete process.env.HOUSEKEEPING_ENABLED;
+    const before = Date.now();
+    assert.deepEqual((await (await get()).json()).treatmentRetention, RETENTION);
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0].deadline! >= before + 300_000, 'told when the function is cut off');
+  });
 });

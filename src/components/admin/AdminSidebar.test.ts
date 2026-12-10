@@ -11,7 +11,7 @@ function elements(node: unknown): Element[] {
   const element = node as Element;
   return [element, ...elements(element.props.children)];
 }
-const destinations = ['/admin', '/admin/today', '/admin/opening-hours', '/admin/services', '/admin/categories', '/admin/stylists', '/admin/faqs', '/admin/discounts', '/admin/offers', '/admin/reviews', '/admin/blog', '/admin/users', '/admin/settings', '/admin/integrations', '/admin/operations', '/admin/employees', '/admin/timesheets', '/admin/shifts', '/admin/payroll', '/kiosk'];
+const destinations = ['/admin', '/admin/today', '/admin/opening-hours', '/admin/services', '/admin/categories', '/admin/stylists', '/admin/faqs', '/admin/discounts', '/admin/offers', '/admin/reviews', '/admin/blog', '/admin/customers', '/admin/users', '/admin/settings', '/admin/integrations', '/admin/operations', '/admin/employees', '/admin/timesheets', '/admin/shifts', '/admin/payroll', '/kiosk'];
 
 for (const locale of ['en-GB', 'zh-HK'] as const) {
   test(`admin navigation retains every section and POST sign-out in ${locale}`, () => {
