@@ -7,6 +7,11 @@ const pricing = {
     LONG: 'Long hair',
     EXTRA_LONG: 'Extra long hair',
   },
+  /** The hair length chart in the booking wizard's option panel (HairLengthChart.tsx); band labels are hairLength.*. */
+  lengthChart: {
+    title: 'Hair length guide',
+    alt: 'Hair length chart: short hair ends at ear level or above, medium hair between the ears and the shoulders, long hair between the shoulders and the chest, extra long hair below the chest.',
+  },
   priceType: {
     STANDARD: 'Standard price',
     NHS: 'NHS price',

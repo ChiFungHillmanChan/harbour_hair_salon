@@ -320,6 +320,7 @@ Requirements: `docs/superpowers/plans/2026-09-28-treatwell-pricing-bilingual-imp
 - `json-ld.ts` — `serviceSchemaItems` (standard prices only; `valueAddedTaxIncluded: false` where shown as VAT excluded).
 - `service-price.ts` — `applyServicePrice` (price published with service text; bumps `priceVersion`; re-prices extra-long composites).
 - `src/components/pricing/PriceParts.tsx` (`useFormatPrice`, `PriceFinePrint`, `SurchargeBreakdown`, `Duration`, `OptionLabel`, `useCategoryLabel`) and `OfferingPrices.tsx` (standard/NHS table on desktop, stacked on phones). `src/components/services/CategoryPriceList.tsx`, `src/components/home/MenuPrice.tsx`.
+- `src/components/pricing/HairLengthChart.tsx` — `HairLengthChart`: the client's length chart (SHORT / MEDIUM / LONG / EXTRA_LONG bands on a line drawing, inline SVG, labels from `pricing.hairLength.*`), an open `<details>` in the booking wizard's option panel when any option has a `hairLength` (client request 2026-12-10). Test: `HairLengthChart.test.ts`.
 - `prisma/price-catalog/treatwell-2026-09-28.ts` — reviewable catalogue (offerings, options, legacy-name mapping, retired NHS, deliberately unchanged items, source notes). `apply-price-catalog.ts` — dry run / apply / rollback tool. Preview report: `docs/pricing/2026-09-28-price-mapping-production-preview.md`.
 - Payroll: `runPayrollWith` throws `PayrollMissingPriceError` instead of counting an unrecorded booking at today's price.
 

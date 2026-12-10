@@ -30,6 +30,7 @@ import { useDraftState, clearDraft } from '@/i18n/draft-store';
 import { CONTACT_PHONE_MAX_LENGTH, normalizeContactPhone } from '@/app/lib/phone';
 import { formatCalendarDay } from '@/i18n/dates';
 import { Duration, OptionLabel, PriceFinePrint, SurchargeBreakdown, useCategoryLabel, useFormatPrice, useFormatServicePrice } from '@/components/pricing/PriceParts';
+import { HairLengthChart } from '@/components/pricing/HairLengthChart';
 import { BookingAccountGate } from './BookingAccountGate';
 import { needsAccountStep, type BookingAccount } from './booking-account';
 import { NearestTimes } from './NearestTimes';
@@ -654,6 +655,7 @@ export function BookingWizard({ services, offerings, categories, stylists, close
           <fieldset className="border-t border-zinc-200 p-3 sm:p-6">
             <legend className="sr-only">{t('service.chooseOption')}</legend>
             <p className="text-sm font-medium text-zinc-700 mb-3" aria-hidden="true">{t('service.chooseOption')}</p>
+            {options.some((option) => option.hairLength) && <HairLengthChart />}
             <div className="grid gap-2">
               {options.map((option) => {
                 const selectable = isSelectable(option);
