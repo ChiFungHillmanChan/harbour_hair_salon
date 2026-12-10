@@ -163,8 +163,8 @@ const adminSchedule = {
       refundStatus: {
         REQUESTED: 'not yet accepted by Square (asked again automatically)',
         SUBMITTING: 'being sent to Square right now (re-check in a few minutes)',
-        PENDING: 'accepted by Square, on its way to the customer',
-        COMPLETED: 'completed',
+        PENDING: 'refunded (Square accepted it; the customer usually sees it within 2–3 working days)',
+        COMPLETED: 'refunded',
         FAILED: 'failed — refund the customer another way',
         REJECTED: 'rejected — refund the customer another way',
         UNKNOWN: 'not yet confirmed by Square (asked again with the same key)',

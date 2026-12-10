@@ -70,7 +70,7 @@ const appointments = {
     HELD: 'Deposit: {amount} held on your card, not taken yet. It is only taken if the salon confirms your booking.',
     PROCESSING: 'Deposit: {amount}, payment being confirmed.',
     PAID: 'Deposit paid: {amount}.',
-    REFUND_PENDING: 'Deposit: your {amount} refund is on its way. Most banks show refunds within 5–10 working days; some take up to 14.',
+    REFUND_PENDING: 'Deposit: your {amount} refund is on its way. You should usually see it within 2–3 working days; depending on your bank it can take up to 7–10 working days.',
     REFUNDED: 'Deposit refunded: {amount}.',
     REFUND_FAILED: 'Deposit: we couldn’t refund {amount} automatically. Please contact the salon.',
     RELEASED: 'Deposit: the {amount} hold on your card was released. Nothing was taken.',

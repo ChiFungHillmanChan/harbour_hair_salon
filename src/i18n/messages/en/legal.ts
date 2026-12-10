@@ -181,7 +181,7 @@ const legal = {
     },
     refunds: {
       title: 'Refunds',
-      body: 'Refunds go back to the card you paid with. Most banks show them within 5–10 working days; some take up to 14.',
+      body: 'Refunds go back to the card you paid with. You should usually see the refund within 2–3 working days; depending on your bank it can take up to 7–10 working days.',
     },
     changes: {
       title: 'Changing your appointment',

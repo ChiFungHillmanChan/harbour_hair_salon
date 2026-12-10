@@ -42,7 +42,7 @@ CREATE TABLE "AppointmentItem" (
 -- CreateTable
 CREATE TABLE "AppointmentPayment" (
     "id" TEXT NOT NULL PRIMARY KEY,
-    "appointmentId" TEXT NOT NULL,
+    "appointmentId" TEXT,
     "amountPence" INTEGER NOT NULL,
     "method" TEXT NOT NULL,
     "note" TEXT,
@@ -51,7 +51,7 @@ CREATE TABLE "AppointmentPayment" (
     "voidedById" TEXT,
     "voidReason" TEXT,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT "AppointmentPayment_appointmentId_fkey" FOREIGN KEY ("appointmentId") REFERENCES "Appointment" ("id") ON DELETE CASCADE ON UPDATE CASCADE
+    CONSTRAINT "AppointmentPayment_appointmentId_fkey" FOREIGN KEY ("appointmentId") REFERENCES "Appointment" ("id") ON DELETE SET NULL ON UPDATE CASCADE
 );
 
 -- CreateTable

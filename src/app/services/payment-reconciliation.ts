@@ -12,7 +12,7 @@ import {
   type PaymentRefundStatus,
 } from './payment-refunds';
 import type { createSquareGateway, SquarePayment } from './square-gateway';
-import { heldWithoutBooking, inThisDeployment, markSquareEventProcessed, SUBMISSION_IN_FLIGHT_MS } from './square-webhook-events';
+import { applySquareRefund, heldWithoutBooking, inThisDeployment, markSquareEventProcessed, SUBMISSION_IN_FLIGHT_MS } from './square-webhook-events';
 
 // Reconciliation (docs/superpowers/specs/2026-10-13-square-deposits-design.md,
 // phase S4): whatever the booking actions and the Square webhook could not
@@ -362,15 +362,33 @@ export function createPaymentReconciliation(deps: ReconciliationDeps) {
    * A Square notification still open (the webhook asked for a fresh check,
    * or never matched): read the payment and settle what it says. Refund
    * notifications are settled once their refund row knows Square's id (the
-   * refund checks below ask Square with the row's own key).
+   * refund checks below ask Square with the row's own key); one no row knows
+   * is read from Square and applied like a fresh notice — a full refund made in
+   * the Square Dashboard is then recorded (plan §7b), anything in doubt stays open.
    */
   async function reconcileEvent(event: { eventId: string; type: string; objectId: string | null }): Promise<boolean> {
     const config = deps.config;
     if (!config || !event.objectId) return false;
     if (event.type.startsWith('refund.')) {
       const known = await db.paymentRefund.findUnique({ where: { squareRefundId: event.objectId }, select: { id: true } });
-      if (known) await markSquareEventProcessed(db, event.eventId, now());
-      return Boolean(known);
+      if (known) {
+        await markSquareEventProcessed(db, event.eventId, now());
+        return true;
+      }
+      const gateway = deps.gatewayFor(config);
+      if (!gateway) return false;
+      let seen: Awaited<ReturnType<Gateway['getRefund']>>;
+      try {
+        seen = await gateway.getRefund(event.objectId);
+      } catch {
+        return false;
+      }
+      // Another location's refund was never stored; this is Square's own word, so apply it.
+      if (seen.location_id !== config.locationId) return false;
+      const outcome = await applySquareRefund(db, config, seen);
+      const settled = outcome === 'MATCHED' || outcome === 'NOT_OURS';
+      if (settled) await markSquareEventProcessed(db, event.eventId, now());
+      return settled;
     }
     const gateway = deps.gatewayFor(config);
     if (!gateway) return false;
