@@ -9,6 +9,7 @@ import { MIN_DURATION_MINUTES } from '@/app/lib/calendar-geometry';
 import { formatGBP } from '@/app/services/pricing/money';
 import { RescheduleRequestActions } from './RescheduleRequestActions';
 import { DepositChip } from './DepositChip';
+import { AppointmentItemsEditor } from './AppointmentItemsEditor';
 import { DepositRecheckButton } from './DepositRecheckButton';
 import { DepositSettleRefundButton } from './DepositSettleRefundButton';
 import { DepositRefundButton } from './DepositRefundButton';
@@ -687,6 +688,8 @@ export function AppointmentDialog({
             // Only a service CHANGE clears it on save (editAppointmentByAdmin); an unchanged one keeps it.
             <p className="text-xs text-zinc-500">{t('credit.clearedByService', { amount: formatPrice(recordedCredit.amountPence) })}</p>
           )}
+
+          {target.mode === 'edit' && target.status !== 'CANCELLED' && <AppointmentItemsEditor appointmentId={target.appointmentId} updatedAt={target.updatedAt} services={services} onSaved={saved} />}
 
           <div>
             <label className={labelClass} htmlFor="appt-stylist">{t('dialog.stylist')}</label>

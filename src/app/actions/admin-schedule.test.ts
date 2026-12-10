@@ -58,6 +58,7 @@ function fixture(options: {
 
   const writes: Row[] = [];
   const clashChecksInTransaction: boolean[] = [];
+  const itemRetirements: Row[] = [];
   let transactionActive = false;
   let dispatches = 0;
   const enqueued: { kind: string; oldDate?: string; requestedDate?: string }[] = [];
@@ -101,6 +102,8 @@ function fixture(options: {
     availability: { findFirst: async () => ({ startTime: '09:00', endTime: '18:00' }) },
     googleDiaryEntry: { findMany: async () => [] },
     externalBusyBlock: { findMany: async () => [] },
+    // A service change retires the old service's bill line (admin-appointment-items.ts).
+    appointmentItem: { updateMany: async (args: Row) => { itemRetirements.push(args); return { count: 1 }; } },
   };
 
   const db = {
@@ -159,7 +162,7 @@ function fixture(options: {
     'next/server': { after: (callback: () => unknown) => options.scheduleAfterResponse ? options.scheduleAfterResponse(callback) : callback() },
   });
 
-  return { appointment, actions, writes, enqueued, clashChecksInTransaction, dispatches: () => dispatches };
+  return { appointment, actions, writes, enqueued, clashChecksInTransaction, itemRetirements, dispatches: () => dispatches };
 }
 
 const move = (overrides: Partial<Parameters<typeof import('./admin-schedule').moveAppointmentByAdmin>[0]> = {}) => ({
@@ -394,6 +397,22 @@ test('re-servicing a confirmed booking at the price shown records it and tells t
   assert.equal(JSON.parse(writes[0].quoteJson as string).vatDisplay, 'EXCLUDED');
   assert.equal(appointment.notificationVersion, 1);
   assert.deepEqual(enqueued.map((event) => event.kind), ['RESCHEDULE']);
+});
+
+test('re-servicing retires the old service\'s bill line; a move alone leaves the bill alone', async () => {
+  const reserviced = fixture();
+  await reserviced.actions.editAppointmentByAdmin({
+    ...move({ time: '10:00' }),
+    serviceId: 'service-2',
+    expectedQuote: { serviceId: 'service-2', priceVersion: 3, amountPence: 4000 },
+  });
+  assert.equal(reserviced.itemRetirements.length, 1);
+  assert.deepEqual(reserviced.itemRetirements[0].where, { appointmentId: 'appt-1', kind: 'BOOKED', removedAt: null });
+  assert.ok((reserviced.itemRetirements[0].data as Row).removedAt instanceof Date);
+
+  const moved = fixture();
+  await moved.actions.moveAppointmentByAdmin(move());
+  assert.equal(moved.itemRetirements.length, 0);
 });
 
 test('moving a pending request replaces its stale receipt and salon alert without confirming it', async () => {

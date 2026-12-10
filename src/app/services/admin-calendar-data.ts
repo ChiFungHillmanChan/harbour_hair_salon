@@ -7,6 +7,7 @@ import { resolveAdminCalendarRange, type CalendarQuery } from './admin-calendar-
 import { resolveSalonDateTime } from './salon-time';
 import { getTreatwellSyncCoverage } from './integration-readiness';
 import { recordedPrice } from './pricing/recorded-price';
+import { billItemSelect, loadBill } from './appointment-bill-loader';
 import { toPence } from './pricing/money';
 import { isRescheduleRequestMoot } from '@/app/lib/reschedule-request';
 import type { BoardPrice } from '@/app/lib/board-price';
@@ -32,6 +33,8 @@ export const calendarAppointmentSelect = {
   // The consultation credit staff applied (consultation-credit.ts): the dialog shows it.
   consultationCreditPence: true,
   consultationCreditFrom: { select: { date: true } },
+  // Lines staff added to the bill (admin-appointment-items.ts): the board shows their total.
+  items: { where: { removedAt: null }, select: billItemSelect, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
 } satisfies Prisma.AppointmentSelect;
 
 type CalendarRow = Prisma.AppointmentGetPayload<{ select: typeof calendarAppointmentSelect }>;
@@ -41,6 +44,18 @@ function boardPrice(row: Pick<CalendarRow, 'priceAtBooking' | 'quoteJson'>): Boa
   if (!recorded.known) return { known: false };
   const { amountPence, priceType, vatDisplay, priceNature } = recorded;
   return { known: true, amountPence, priceType, vatDisplay, priceNature };
+}
+
+/** The lines' total (computeBill) once the bill has any; null leaves the recorded price. */
+// A row read without its lines (a caller with its own select) counts as none.
+function billPrice(row: Pick<CalendarRow, 'priceAtBooking' | 'quoteJson' | 'service'> & { items?: CalendarRow['items'] }): BoardPrice | null {
+  if (!row.items?.length) return null;
+  const bill = loadBill({ priceAtBooking: row.priceAtBooking, tierDiscountPercent: null, consultationCreditPence: null, service: row.service, items: row.items });
+  if (!bill.known) return { known: false };
+  const booked = boardPrice(row);
+  return booked.known
+    ? { ...booked, amountPence: bill.itemsTotalPence }
+    : { known: true, amountPence: bill.itemsTotalPence, priceType: null, vatDisplay: null, priceNature: null };
 }
 
 export function serializeCalendarAppointment(row: CalendarRow, includeContact = true) {
@@ -55,6 +70,8 @@ export function serializeCalendarAppointment(row: CalendarRow, includeContact = 
     // Moved at the customer's request made inside 48 hours: their cancellation keeps the deposit.
     depositLocked: row.depositLockedAt !== null,
     price: boardPrice(row),
+    // Once staff edited the bill, the board shows its lines' total, with the booked price's own notes.
+    billPrice: billPrice(row),
     deposit: adminDepositView(row.paymentAttempt),
     consultationCredit: row.consultationCreditPence !== null && row.consultationCreditFrom
       ? { amountPence: row.consultationCreditPence, consultationDate: row.consultationCreditFrom.date.toISOString() }
