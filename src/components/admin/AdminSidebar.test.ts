@@ -26,7 +26,7 @@ for (const locale of ['en-GB', 'zh-HK'] as const) {
       '@/i18n/LanguageSwitcher': { LanguageSwitcher },
       '@/app/lib/sign-out': { clearLocalAccountState: () => {} },
     });
-    const nodes = elements(AdminSidebar({ displayName: 'Ada Admin' }));
+    const nodes = elements(AdminSidebar({ displayName: 'info@example.test' }));
     const links = nodes.filter(node => node.type === Link);
     assert.deepEqual(links.map(node => node.props.href), destinations);
     assert.deepEqual(links.filter(node => node.props['aria-current'] === 'page').map(node => node.props.href), ['/admin/services']);
@@ -39,7 +39,7 @@ for (const locale of ['en-GB', 'zh-HK'] as const) {
     const aside = nodes.find(node => node.type === 'aside')!;
     assert.equal(trigger.props['aria-controls'], aside.props.id, 'drawer trigger identifies its controlled navigation');
     assert.ok(aside.props.id, 'controlled drawer has an accessible identity');
-    assert.ok(nodes.some(node => node.type === 'p' && node.props.children === 'Ada Admin'), '"Logged in as" shows the name, not the account id');
+    assert.ok(nodes.some(node => node.type === 'p' && node.props.children === 'info@example.test'), '"Logged in as" shows the email, not the account id');
     const nav = nodes.find(node => node.type === 'nav')!;
     assert.match(String(nav.props.className), /\[scrollbar-width:none\]/, 'no scrollbar narrows the list');
   });

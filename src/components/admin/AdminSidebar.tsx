@@ -41,7 +41,7 @@ function isActive(path: string, href: string): boolean {
 }
 
 interface AdminSidebarProps {
-  /** Who is signed in, as staff know them: the account's name, else its email (layout.tsx). */
+  /** Who is signed in: the account's email, else its name (layout.tsx). */
   displayName: string;
 }
 

@@ -16,11 +16,11 @@ export default async function AdminLayout({
     redirect(await localizedPath('/'));
   }
 
-  // "Logged in as" shows the admin's name (else email), not the account id
-  // (client, 2026-12-10). One indexed read per admin page; admin pages are
+  // "Logged in as" shows the admin's email (else name), not the account id
+  // (client, 2026-12-10: the shared salon login is info@). One indexed read per admin page; admin pages are
   // signed-in only, never crawled.
   const account = await prisma.user.findUnique({ where: { id: session.userId }, select: { name: true, email: true } });
-  const displayName = account?.name?.trim() || account?.email || session.userId;
+  const displayName = account?.email || account?.name?.trim() || session.userId;
 
   return (
     // Admin pages are signed-in only (never public, never cached for
