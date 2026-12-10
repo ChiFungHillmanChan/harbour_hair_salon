@@ -102,6 +102,7 @@ export function AppointmentItemsPanel({
 }) {
   const t = useT('billing');
   const ts = useT('adminSchedule');
+  const tp = useT('pricing');
   const locale = useLocale();
   const [adding, setAdding] = useState<AddForm | null>(null);
   const [editing, setEditing] = useState<{ key: string; form: LineForm } | null>(null);
@@ -115,6 +116,8 @@ export function AppointmentItemsPanel({
   const money = (pence: number) => formatGBP(pence, HTML_LANG[locale]);
   const guard = { appointmentId: bill.appointmentId, expectedUpdatedAt: updatedAt };
   const bookable = services.filter((service) => service.isBookable);
+  // Grouped by category, as the menu is: a long flat list is hard to scroll on a phone.
+  const categories = [...new Set(bookable.map((service) => service.category))];
   const problemText = (problem: FormProblem) => t.dynamic(`items.${problem}`);
 
   const save = async (attempt: Pending, overrideClashes: boolean) => {
@@ -277,8 +280,12 @@ export function AppointmentItemsPanel({
               <label className={labelClass} htmlFor="item-add-service">{t('items.service')}</label>
               <select id="item-add-service" className={inputClass} value={adding.serviceId} onChange={(event) => chooseService(event.target.value)}>
                 <option value="" disabled>{t('items.chooseService')}</option>
-                {bookable.map((service) => (
-                  <option key={service.id} value={service.id}>{`${service.name} · ${money(service.amountPence)} · ${service.duration}′`}</option>
+                {categories.map((category) => (
+                  <optgroup key={category} label={tp.dynamic(`categories.${category}`, undefined, category)}>
+                    {bookable.filter((service) => service.category === category).map((service) => (
+                      <option key={service.id} value={service.id}>{`${service.name} · ${money(service.amountPence)} · ${tp('minutes', { count: service.duration })}`}</option>
+                    ))}
+                  </optgroup>
                 ))}
               </select>
             </div>

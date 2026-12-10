@@ -94,8 +94,8 @@ const BILL: AdminBillView = {
 };
 
 const SERVICES = [
-  { id: 'colour-svc', name: 'Full Colour', duration: 60, amountPence: 6000, isBookable: true },
-  { id: 'retired', name: 'Old Perm', duration: 90, amountPence: 1000, isBookable: false },
+  { id: 'colour-svc', name: 'Full Colour', category: 'Colouring', duration: 60, amountPence: 6000, isBookable: true },
+  { id: 'retired', name: 'Old Perm', category: 'Perms', duration: 90, amountPence: 1000, isBookable: false },
 ] as DialogService[];
 
 function mount(answers: Partial<Record<'add' | 'update' | 'remove', (input: Record<string, unknown>) => Promise<unknown>>> = {}, locale: Locale = 'en-GB') {
@@ -163,6 +163,8 @@ test('adding a service offers only bookable ones, prefills its price and minutes
   let nodes = m.render();
   const select = nodes.find((node) => node.props.id === 'item-add-service')!;
   assert.deepEqual(elements(select).filter((node) => node.type === 'option').map((node) => node.props.value), ['', 'colour-svc']);
+  assert.deepEqual(elements(select).filter((node) => node.type === 'optgroup').map((node) => node.props.label), ['Colouring']);
+  assert.match(text(elements(select).find((node) => node.props.value === 'colour-svc')), /Full Colour · £60\.00 · 60 mins?/);
   m.input('item-add-service', 'colour-svc', nodes);
   nodes = m.render();
   assert.equal(nodes.find((node) => node.props.id === 'item-add-price')!.props.value, '60.00');
