@@ -227,8 +227,9 @@ model Appointment {
   /// change never reprices an existing booking; priceAtBooking stays the
   /// undiscounted price.
   tierAtBooking            String?
-  /// Tier discount applied at booking: 0, 10 or 20 (percent). 0 when the NHS/
-  /// student price applies: VIP never stacks with it (owner decision 2026-12-10).
+  /// Tier discount applied at booking: 0, 10 or 20 (percent); 100 for a close
+  /// (CLOSE) customer's consultation or patch test, which is free. 0 when the
+  /// NHS/student price applies: VIP never stacks with it (owner decision 2026-12-10).
   tierDiscountPercent      Int?
   /// That discount in pence on the booked price, frozen for the emails.
   tierDiscountPence        Int?

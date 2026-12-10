@@ -202,7 +202,7 @@ test('the time taken between the capture and the confirmation: the request is ca
   assert.ok(english.footnotes.includes('Your £20.00 deposit is being refunded. You should usually see the refund within 2–3 working days; depending on your bank it can take up to 7–10 working days.'));
   assert.ok(!english.footnotes.some((note) => /\.ics/.test(note)), 'a request was never in their calendar');
   const chinese = f.render('CANCELLATION', 'zh-HK');
-  assert.ok(chinese.footnotes.includes('你的 £20.00 訂金正在退還。你一般 2–3 個工作天內會收到退款；視乎銀行，最長可能要 7–10 個工作天。'));
+  assert.ok(chinese.footnotes.includes('你的 £20.00 訂金正在退還。你一般會在 2–3 個工作天內收到退款；視乎銀行，最長可能需要 7–10 個工作天。'));
 });
 
 test('a failure saving the confirmation after the capture records the deposit taken; confirming again never takes it twice', async () => {

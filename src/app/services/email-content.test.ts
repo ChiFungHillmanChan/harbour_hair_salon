@@ -374,7 +374,7 @@ const s3Wording = {
     paidNoTotal: '你已繳付 £20.00 訂金；餘款於店內繳付，接受現金及信用卡。',
     paidInFull: '你已繳付的 £100.00 訂金已包括全部費用，到店時無須再付款。',
     change: '需要更改？你可於預約前 24 小時或之前，在「我的預約」取消或申請改期。如你在預約前最少 48 小時取消，訂金會全數退還；其後取消，訂金不予退還。',
-    refunding: ['£20.00——正在退款', '你的 £20.00 訂金正在退還。你一般 2–3 個工作天內會收到退款；視乎銀行，最長可能要 7–10 個工作天。'],
+    refunding: ['£20.00——正在退款', '你的 £20.00 訂金正在退還。你一般會在 2–3 個工作天內收到退款；視乎銀行，最長可能需要 7–10 個工作天。'],
     released: ['已解除 £20.00 預留款項——沒有扣款', '你信用卡上 £20.00 的預留款項已經解除——並沒有扣款。銀行或需數天才會更新紀錄。'],
     kept: ['£20.00——不予退還', '根據我們的預約條款（預約前不足 48 小時取消，或缺席預約），£20.00 訂金不予退還。'],
     holdExpired: /未能在你信用卡的預留款項仍然有效時確認你/,
@@ -448,7 +448,7 @@ test('DEPOSIT_REFUNDED names the amount refunded and when it should arrive, in t
   assert.match(en.cta?.href ?? '', /\/appointments$/);
   const zh = appointmentEmailContent('DEPOSIT_REFUNDED', taken, 'zh-HK', { refundedPence: 2000, refundId: 'refund-1' });
   assert.equal(zh.subject, '你的 £20.00 訂金已退還 — Harbour Hair Salon');
-  assert.ok(zh.footnotes.includes('你一般 2–3 個工作天內會收到退款；視乎銀行，最長可能要 7–10 個工作天。'));
+  assert.ok(zh.footnotes.includes('你一般會在 2–3 個工作天內收到退款；視乎銀行，最長可能需要 7–10 個工作天。'));
   assert.match(zh.cta?.href ?? '', /^.*\/zh-hk\/appointments$/);
   assert.equal(isSalonEmailKind('DEPOSIT_REFUNDED'), false);
   assert.equal(calendarMethodFor('DEPOSIT_REFUNDED'), null);

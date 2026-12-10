@@ -2,8 +2,8 @@ import type { Localized, Messages } from '../types';
 
 const depositRefund: Localized<Messages['depositRefund']> = {
   button: '退還訂金',
-  timing: '客人一般 2–3 個工作天內會見到退款；視乎銀行，最長可能要 7–10 個工作天。',
-  timingCustomer: '你一般 2–3 個工作天內會收到退款；視乎銀行，最長可能要 7–10 個工作天。',
+  timing: '客人一般會在 2–3 個工作天內看到退款；視乎銀行，最長可能需要 7–10 個工作天。',
+  timingCustomer: '你一般會在 2–3 個工作天內收到退款；視乎銀行，最長可能需要 7–10 個工作天。',
   panel: {
     help: '退還全部或部分訂金，預約不會取消（例如收錯訂金）。最多可退 {amount}。',
     amount: '退款金額（£）',

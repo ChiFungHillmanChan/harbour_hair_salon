@@ -82,7 +82,7 @@ test('accepted by Square: refunded, the timing said, the customer emailed in the
   assert.deepEqual(f.googlePushes, [['appt-1']], 'and the deposit line of its Google Calendar event');
 
   const zh = await load({ locale: 'zh-HK', outcome: SENT('COMPLETED', 500) }).refund({ amountPence: 500 });
-  assert.deepEqual(zh, { success: true, refunded: true, message: '已退還 £5.00。預約維持不變。 客人一般 2–3 個工作天內會見到退款；視乎銀行，最長可能要 7–10 個工作天。 已電郵通知客人。' });
+  assert.deepEqual(zh, { success: true, refunded: true, message: '已退還 £5.00。預約維持不變。 客人一般會在 2–3 個工作天內看到退款；視乎銀行，最長可能需要 7–10 個工作天。 已電郵通知客人。' });
 });
 
 test('staff may leave the customer un-emailed; a walk-in with no address, or a failed write, is said plainly', async (t) => {

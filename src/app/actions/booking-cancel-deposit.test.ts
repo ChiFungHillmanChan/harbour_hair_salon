@@ -33,7 +33,7 @@ test('a customer cancelling a confirmed booking online gets the whole deposit ba
   assert.equal(english.footnotes[0], 'Your £20.00 deposit is being refunded. You should usually see the refund within 2–3 working days; depending on your bank it can take up to 7–10 working days.');
   const chinese = f.render('CANCELLATION', 'zh-HK');
   assert.deepEqual(chinese.details.at(-1), { label: '訂金', value: '£20.00——正在退款' });
-  assert.equal(chinese.footnotes[0], '你的 £20.00 訂金正在退還。你一般 2–3 個工作天內會收到退款；視乎銀行，最長可能要 7–10 個工作天。');
+  assert.equal(chinese.footnotes[0], '你的 £20.00 訂金正在退還。你一般會在 2–3 個工作天內收到退款；視乎銀行，最長可能需要 7–10 個工作天。');
   assert.equal(f.counts.invalidations, 1);
   assert.equal(f.counts.dispatches, 1);
 });

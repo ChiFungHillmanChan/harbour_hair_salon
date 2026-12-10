@@ -102,7 +102,7 @@ const emails: Localized<Messages['emails']> = {
     footnote: '如你已與本店另行約定時間，請忽略此電郵。',
   },
   deposit: {
-    refunding: '你的 {amount} 訂金正在退還。你一般 2–3 個工作天內會收到退款；視乎銀行，最長可能要 7–10 個工作天。',
+    refunding: '你的 {amount} 訂金正在退還。你一般會在 2–3 個工作天內收到退款；視乎銀行，最長可能需要 7–10 個工作天。',
     released: '你信用卡上 {amount} 的預留款項已經解除——並沒有扣款。銀行或需數天才會更新紀錄。',
     kept: '根據我們的預約條款（預約前不足 {hours} 小時取消，或缺席預約），{amount} 訂金不予退還。',
     keptAfterMove: '根據我們的預約條款，由於你在預約前不足 {hours} 小時申請改期，{amount} 訂金不予退還。',
