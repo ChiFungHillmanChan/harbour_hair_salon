@@ -20,7 +20,7 @@ Guidance for Codex in this repository. This file is the short core. The detail l
 - **The £0.01 test deposit** on "Short Over Ears - Wash, Haircut & Blow Dry" was removed on 2026-11-09: that service follows the salon's 50% policy like every other (`LAUNCH.md` §3.8).
 - **Calendars (checked 2026-11-03):** Funky, Ivan and Lox swap busy time with Fresha both ways. Lox was linked on 2026-11-03 with the owner's OK, and Lox / FRESHA now takes bookings with its outbound subscription confirmed. Treatwell reads all three website busy feeds every 5 minutes and shows the same blocks. A Treatwell booking reaches the website only when staff copy it into HarbourHair (red `TW`): the accepted blind spot. Fresha's bookings reach Treatwell only through Treatwell's own URL (`&for=treatwell`, shipped 2026-11-03), which adds Fresha's busy time. Each Treatwell link must hold that URL (`LAUNCH.md` §3.3c). Never rotate a stylist's busy-feed URL while any provider takes their bookings. Untick "takes bookings" first, or online booking closes (`LAUNCH.md` §3.3).
 - **Owner decisions (2026-10-25, `LAUNCH.md` §3/§4):** Resend stays on Free for now; Treatwell stays (risk accepted); the second admin comes later; the beta tester list stays for now; the privacy notice's entity name stays (FaithArkLtd and Harbour Hair Salon are the same company).
-- The preview database is migrated through `20261018200000_deposit_locked_at`.
+- The preview database is migrated through `20261210120000_client_requests_2026_12` (2026-12-10). The December client requests (#105) went live that day.
 - Full dated detail: `docs/agents/production-state.md`. The launch steps, in order: `LAUNCH.md` §3, then the owner decisions in §4.
 
 ## 3. Production stack
