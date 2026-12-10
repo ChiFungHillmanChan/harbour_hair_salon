@@ -15,6 +15,8 @@ import { useDraftState } from '@/i18n/draft-store';
 import { appointmentGoogleCalendarUrl, appointmentIcsBlob, type AppointmentCalendarEvent } from '@/app/lib/calendar-links';
 import { DEPOSIT_REFUND_NOTICE_HOURS, LATE_ARRIVAL_CANCEL_MINUTES, isDepositRefundableOnCancel } from '@/app/lib/booking-constants';
 import { RescheduleModal } from './RescheduleModal';
+import { AppointmentBillLines } from './AppointmentBillLines';
+import type { CustomerBillView } from '@/app/lib/customer-bill-view';
 
 /**
  * The price as it was RECORDED on the booking (recorded-price.ts) — never
@@ -40,6 +42,8 @@ type SerializedAppointment = {
   price: BookedPrice;
   /** The consultation credit recorded on the booking (pence), taken off what is paid in the salon; null: none. */
   consultationCreditPence?: number | null;
+  /** The bill once the salon changed it (lib/customer-bill-view.ts); absent or null: as booked. */
+  bill?: CustomerBillView | null;
   /** The card deposit's state (lib/deposit-display.ts); absent or null: none. */
   deposit?: DepositView | null;
   /** Moved at the customer's request made inside DEPOSIT_REFUND_NOTICE_HOURS: cancelling keeps the deposit (Appointment.depositLockedAt). */
@@ -81,6 +85,7 @@ export function AppointmentCard({ appointment, isUpcoming, bookingEnabled }: App
   const tp = useT('pricing');
   const locale = useLocale();
   const formatPrice = useFormatPrice();
+  const tb = useT('billing');
   const router = useRouter();
   const [cancelling, setCancelling] = useState(false);
   // An open reschedule dialog stays open across a language switch.
@@ -123,7 +128,8 @@ export function AppointmentCard({ appointment, isUpcoming, bookingEnabled }: App
   const credit = appointment.status !== 'CANCELLED' && appointment.consultationCreditPence && appointment.consultationCreditPence > 0
     ? appointment.consultationCreditPence : null;
   // What is left to pay in the salon once a taken deposit and the credit are off — never below £0.
-  const toPayInSalon = credit !== null && price.known && isUpcoming && ['CONFIRMED', 'PENDING'].includes(appointment.status)
+  // A bill the salon changed says it below, line by line.
+  const toPayInSalon = credit !== null && price.known && isUpcoming && !appointment.bill && ['CONFIRMED', 'PENDING'].includes(appointment.status)
     ? Math.max(0, price.amountPence - (deposit?.state === 'PAID' ? deposit.amountPence : 0) - credit)
     : null;
   // …with the price's own fine print when that amount is not exact, as the emails say it.
@@ -239,6 +245,7 @@ export function AppointmentCard({ appointment, isUpcoming, bookingEnabled }: App
                   : t('card.toPayInSalon', { amount: formatPrice(toPayInSalon) })}
               </p>
             )}
+            {appointment.bill && <AppointmentBillLines bill={appointment.bill} t={tb} formatPrice={formatPrice} />}
             {needsProof && <p className="text-xs text-zinc-500">{tp('eligibilityProof')}</p>}
             {!price.known && <p className="text-xs text-zinc-500">{tp('unknownPriceHelp')}</p>}
             {deposit && (

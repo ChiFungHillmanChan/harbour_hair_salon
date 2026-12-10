@@ -47,8 +47,9 @@ function boardPrice(row: Pick<CalendarRow, 'priceAtBooking' | 'quoteJson'>): Boa
 }
 
 /** The lines' total (computeBill) once the bill has any; null leaves the recorded price. */
-function billPrice(row: Pick<CalendarRow, 'priceAtBooking' | 'quoteJson' | 'items' | 'service'>): BoardPrice | null {
-  if (row.items.length === 0) return null;
+// A row read without its lines (a caller with its own select) counts as none.
+function billPrice(row: Pick<CalendarRow, 'priceAtBooking' | 'quoteJson' | 'service'> & { items?: CalendarRow['items'] }): BoardPrice | null {
+  if (!row.items?.length) return null;
   const bill = loadBill({ priceAtBooking: row.priceAtBooking, tierDiscountPercent: null, consultationCreditPence: null, service: row.service, items: row.items });
   if (!bill.known) return { known: false };
   const booked = boardPrice(row);

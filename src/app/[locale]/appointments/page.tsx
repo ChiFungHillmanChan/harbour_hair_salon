@@ -11,6 +11,8 @@ import { recordedPrice } from '@/app/services/pricing/recorded-price';
 import { loadPublishedTranslations, overlay } from '@/app/services/content/translations';
 import { appointmentCalendarEvent } from '@/app/services/appointment-calendar';
 import { depositView, depositViewSelect } from '@/app/lib/deposit-display';
+import { billSelect } from '@/app/services/appointment-bill-loader';
+import { customerBillView } from '@/app/lib/customer-bill-view';
 import { Pagination } from '@/components/admin/Pagination';
 import { ClientMessages } from '@/i18n/ClientMessages';
 import { getLocale, getT } from '@/i18n/server';
@@ -74,6 +76,8 @@ export default async function AppointmentsPage({ searchParams }: { searchParams?
     notificationVersion: true,
     // The card deposit's state (held, paid, refunded, …), never Square ids.
     paymentAttempt: { select: depositViewSelect },
+    // A bill the salon changed (plan §3): its lines, salon payments and the tier discount, added up by computeBill.
+    tierDiscountPercent: true, items: billSelect.items, payments: billSelect.payments,
   } as const;
   const [bookingEnabled, upcomingRows, pastRows] = await Promise.all([
     // Open to the public, or this account is a beta tester (lib/booking-maintenance.ts).
@@ -117,6 +121,7 @@ export default async function AppointmentsPage({ searchParams }: { searchParams?
         price,
         consultationCreditPence: a.consultationCreditPence,
         deposit: depositView(a.paymentAttempt),
+        bill: customerBillView(a, { locale, bookedName: name }),
         depositLocked: a.depositLockedAt != null,
         hasReview: Boolean(a.review),
         request: rescheduleRequestView(a, now),
