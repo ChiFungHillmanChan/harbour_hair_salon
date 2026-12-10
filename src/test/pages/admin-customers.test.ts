@@ -38,53 +38,31 @@ const stub = (name: string) => ({ [name]: (props: Record<string, unknown>) => ({
 const i18n = (locale: Locale) => ({ getLocale: async () => locale, getT: async (namespace: Namespace) => translator(locale, namespace) });
 const link = { __esModule: true, default: (props: Record<string, unknown>) => ({ type: 'a', props }) };
 
-async function listPage(locale: Locale, options: { role?: 'ADMIN' | 'USER'; q?: string } = {}) {
-  const calls: unknown[] = [];
+async function listPage(locale: Locale, options: { role?: 'ADMIN' | 'USER'; q?: string; kind?: string; page?: string } = {}) {
   const page = loadServerModule<typeof import('../../app/[locale]/admin/customers/page')>('src/app/[locale]/admin/customers/page.tsx', {
     '@/app/lib/session': { requireAdmin: async () => { if (options.role === 'USER') throw new Error('NEXT_REDIRECT'); return { userId: 'owner', role: 'ADMIN' }; } },
-    '@/app/lib/prisma': { getDatabaseProvider: () => 'postgresql' },
-    '@/app/services/customer-record': {
-      loadCustomerList: async (input: unknown) => {
-        calls.push(input);
-        return {
-          rows: [
-            { id: 'amy', name: 'Amy Lee', email: 'amy@example.test', phone: '07700 900123', tier: 'VIP2', createdAt: new Date('2026-11-01T10:00:00Z') },
-            { id: 'walk', name: 'Walk In', email: null, phone: null, tier: 'NONE', createdAt: new Date('2026-10-01T10:00:00Z') },
-          ],
-          hasMore: true,
-        };
-      },
-    },
-    '@/components/admin/AdminResponsiveTable': { AdminResponsiveTable: (props: Record<string, unknown>) => ({ type: 'table', props }) },
-    '@/components/admin/Pagination': stub('Pagination'),
+    '@/components/admin/AdminCustomerList': stub('AdminCustomerList'),
     '@/i18n/server': i18n(locale),
-    '@/i18n/link': link,
   });
-  const tree = render(await page.default({ searchParams: Promise.resolve({ q: options.q, page: '2' }) }));
-  return { nodes: elements(tree), text: text(tree), calls };
+  const tree = render(await page.default({ searchParams: Promise.resolve({ q: options.q, kind: options.kind, page: options.page }) }));
+  return { nodes: elements(tree), text: text(tree) };
 }
 
-test('the customer list: staff only, searched by name/email/phone, newest first, paginated, in English', async () => {
+test('Admin → Customers: staff only, and the list with its tier selects and filters lives here (client, 2026-12-10)', async () => {
   await assert.rejects(listPage('en-GB', { role: 'USER' }), /NEXT_REDIRECT/);
-  const page = await listPage('en-GB', { q: '  amy ' });
-  assert.deepEqual(page.calls, [{ q: 'amy', page: 2, provider: 'postgresql' }]);
+  const page = await listPage('en-GB', { q: '  amy ', kind: 'VIP2', page: '2' });
   assert.match(page.text, /Customers/);
-  assert.match(page.text, /Amy Lee/);
-  assert.match(page.text, /07700 900123 · amy@example\.test/);
-  assert.match(page.text, /VIP 2/);
-  const links = page.nodes.filter((node) => node.type === 'a').map((node) => node.props.href);
-  assert.deepEqual(links, ['/admin/customers/amy', '/admin/customers/walk']);
-  const pagination = page.nodes.find((node) => node.type === 'Pagination')!;
-  assert.deepEqual([pagination.props.page, pagination.props.hasMore, pagination.props.query], [2, true, { q: 'amy' }]);
+  const list = page.nodes.find((node) => node.type === 'AdminCustomerList')!;
+  assert.deepEqual([list.props.q, list.props.filter, list.props.page, list.props.pageQuery], ['amy', 'VIP2', 2, {}]);
+  // An unknown filter, such as the old single "Has a tier", shows everyone.
+  const old = await listPage('en-GB', { kind: 'TIER' });
+  assert.equal(old.nodes.find((node) => node.type === 'AdminCustomerList')!.props.filter, 'ALL');
 });
 
-test('the customer list in Chinese', async () => {
+test('the customer list page in Chinese', async () => {
   const page = await listPage('zh-HK');
   assert.match(page.text, /客人/);
-  assert.match(page.text, /打開紀錄/);
-  assert.doesNotMatch(page.text, /list\.|Open record|Customers/);
-  const form = page.nodes.find((node) => node.type === 'form')!;
-  assert.equal(form.props.action, '/zh-hk/admin/customers');
+  assert.doesNotMatch(page.text, /list\.|Customers/);
 });
 
 const bill = (pence: number | null, paid = 0) => computeBill({

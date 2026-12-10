@@ -70,7 +70,7 @@ test('an administrator sets a customer\'s tier: stamped with who and when, audit
   assert.equal(audit.targetType, 'User');
   assert.equal(audit.targetId, 'cust-1');
   assert.deepEqual(audit.metadata, { from: 'NONE', to: 'VIP2' });
-  assert.ok(f.calls.revalidated.some((path) => path.endsWith('/admin/users')));
+  assert.ok(f.calls.revalidated.some((path) => path.endsWith('/admin/customers')));
 
   // Back to NONE is a change too.
   assert.deepEqual(await f.actions.setCustomerTier('cust-1', 'NONE'), { success: true, tier: 'NONE' });

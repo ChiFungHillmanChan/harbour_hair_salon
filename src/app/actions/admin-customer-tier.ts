@@ -60,7 +60,7 @@ export async function setCustomerTier(userId: string, tier: string): Promise<Set
   }
   if (outcome !== 'CHANGED' && outcome !== 'UNCHANGED') return refuse(outcome);
   if (outcome === 'CHANGED') {
-    revalidateAllLocales(revalidatePath, '/admin/users');
+    revalidateAllLocales(revalidatePath, '/admin/customers');
     // The schedule's tier badges.
     revalidateAllLocales(revalidatePath, '/admin');
   }

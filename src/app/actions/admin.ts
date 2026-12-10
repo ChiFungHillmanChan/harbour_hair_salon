@@ -457,6 +457,7 @@ export async function promoteGoogleUserToAdmin(id: string) {
   });
 
   revalidateAllLocales(revalidatePath, '/admin/users');
+  revalidateAllLocales(revalidatePath, '/admin/customers');
 }
 
 // Requests need explicit approval. Every transition checks the current row in

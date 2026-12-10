@@ -2,13 +2,14 @@ import type { Prisma } from '@prisma/client';
 import { ERASED_EMAIL_DOMAIN, PLACEHOLDER_EMAIL_DOMAIN } from '@/app/lib/walk-in-customer';
 import { isCustomerTier, type CustomerTier } from '@/app/lib/customer-tier';
 
-// Admin → Users' customer list (owner decision 2026-12-10): EVERY customer —
+// Admin → Customers' list (owner decision 2026-12-10; moved from Admin → Users the same day): EVERY customer —
 // Google, email sign-up and walk-ins staff entered — so any of them can be
 // given a tier, not only Google accounts as before. Erased accounts are never
 // listed (actions/admin-erasure.ts moves their address to ERASED_EMAIL_DOMAIN).
 // Pure apart from loadAdminCustomers, which takes its client.
 
-export const CUSTOMER_FILTERS = ['ALL', 'GOOGLE', 'EMAIL', 'WALK_IN', 'TIER'] as const;
+// One filter per tier (client, 2026-12-10), in place of a single "Has a tier".
+export const CUSTOMER_FILTERS = ['ALL', 'GOOGLE', 'EMAIL', 'WALK_IN', 'VIP1', 'VIP2', 'CLOSE'] as const;
 export type CustomerFilter = (typeof CUSTOMER_FILTERS)[number];
 export type CustomerKind = 'GOOGLE' | 'EMAIL' | 'WALK_IN';
 
@@ -43,7 +44,7 @@ export function customerListWhere(filter: CustomerFilter, q: string, provider: s
   if (filter === 'GOOGLE') and.push({ oauthAccounts: { some: GOOGLE } });
   if (filter === 'EMAIL') and.push({ oauthAccounts: { none: GOOGLE } }, { NOT: { email: { endsWith: `@${PLACEHOLDER_EMAIL_DOMAIN}` } } });
   if (filter === 'WALK_IN') and.push({ oauthAccounts: { none: GOOGLE } }, { email: { endsWith: `@${PLACEHOLDER_EMAIL_DOMAIN}` } });
-  if (filter === 'TIER') and.push({ NOT: { customerTier: 'NONE' } });
+  if (filter === 'VIP1' || filter === 'VIP2' || filter === 'CLOSE') and.push({ customerTier: filter });
   return { AND: and };
 }
 

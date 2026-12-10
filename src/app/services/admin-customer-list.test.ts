@@ -40,11 +40,13 @@ test('All lists Google, email and walk-in customers — never an administrator o
   assert.deepEqual(listed('ALL'), ['google', 'email', 'walk-in']);
 });
 
-test('each filter narrows to its kind; "Has a tier" is any tier but NONE', () => {
+test('each filter narrows to its kind or its one tier (client, 2026-12-10)', () => {
   assert.deepEqual(listed('GOOGLE'), ['google']);
   assert.deepEqual(listed('EMAIL'), ['email']);
   assert.deepEqual(listed('WALK_IN'), ['walk-in']);
-  assert.deepEqual(listed('TIER'), ['email', 'walk-in']);
+  assert.deepEqual(listed('VIP1'), ['email']);
+  assert.deepEqual(listed('VIP2'), []);
+  assert.deepEqual(listed('CLOSE'), ['walk-in']);
 });
 
 test('search finds a customer by name (any case), address or phone, within the filter', () => {
@@ -58,7 +60,9 @@ test('search finds a customer by name (any case), address or phone, within the f
 
 test('the filter parameter falls back to All; the kind follows the account', () => {
   assert.equal(customerFilterFrom('WALK_IN'), 'WALK_IN');
-  for (const junk of [undefined, '', 'walk_in', 'ADMIN', ['TIER', 'GOOGLE']]) assert.equal(customerFilterFrom(junk), Array.isArray(junk) ? 'TIER' : 'ALL');
+  assert.equal(customerFilterFrom('CLOSE'), 'CLOSE');
+  // TIER was the old single "Has a tier" filter: an old link now shows everyone.
+  for (const junk of [undefined, '', 'walk_in', 'ADMIN', 'TIER', 'NONE', ['VIP2', 'GOOGLE']]) assert.equal(customerFilterFrom(junk), Array.isArray(junk) ? 'VIP2' : 'ALL');
   assert.equal(customerKind({ email: 'x@gmail.test', googleLinked: true }), 'GOOGLE');
   assert.equal(customerKind({ email: placeholderEmailFor('z'), googleLinked: false }), 'WALK_IN');
   assert.equal(customerKind({ email: 'x@example.test', googleLinked: false }), 'EMAIL');

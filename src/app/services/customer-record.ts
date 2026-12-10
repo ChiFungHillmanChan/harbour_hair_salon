@@ -15,8 +15,6 @@ import { appointmentBillSelect, billFromAppointment } from './customer-bill-load
 type Db = Pick<PrismaClient, 'user' | 'appointment' | 'treatmentRecord'>;
 const database = async (db?: Db): Promise<Db> => db ?? (await import('@/app/lib/prisma')).default;
 
-export const CUSTOMER_PAGE_SIZE = 25;
-
 /** A visit: a COMPLETED booking, or a treatment record staff wrote without one (e.g. a Fresha customer). */
 const VISIT_STATUS = 'COMPLETED';
 
@@ -33,20 +31,6 @@ export function customerSearchWhere(q: string, provider: string): Prisma.UserWhe
         { AND: [{ email: matches }, { NOT: { email: { endsWith: `@${PLACEHOLDER_EMAIL_DOMAIN}` } } }] },
       ],
     } : {}),
-  };
-}
-
-export async function loadCustomerList(input: { q: string; page: number; provider: string }, db?: Db) {
-  const rows = await (await database(db)).user.findMany({
-    where: customerSearchWhere(input.q, input.provider),
-    select: { id: true, name: true, email: true, phone: true, customerTier: true, createdAt: true },
-    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    take: CUSTOMER_PAGE_SIZE + 1,
-    skip: (input.page - 1) * CUSTOMER_PAGE_SIZE,
-  });
-  return {
-    rows: rows.slice(0, CUSTOMER_PAGE_SIZE).map((row) => ({ ...row, email: isPlaceholderEmail(row.email) ? null : row.email, tier: tierOf(row.customerTier) })),
-    hasMore: rows.length > CUSTOMER_PAGE_SIZE,
   };
 }
 
