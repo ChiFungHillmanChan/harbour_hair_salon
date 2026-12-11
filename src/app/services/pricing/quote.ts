@@ -39,17 +39,26 @@ export type PriceQuote = {
 export type TierPricing = {
   tier: CustomerTier;
   /**
-   * 0, 10 or 20. Quotes stored 2026-12-10/11 may hold 100 for a close
-   * customer's consultation or patch test (then priced free; owner 2026-12-11:
-   * no longer — CLOSE waives only the deposit).
+   * The tier's 0, 10 or 20, also on an NHS/student quote (there it applies to
+   * lines staff add, not to the NHS line). Quotes stored 2026-12-10/11 may hold
+   * 100 for a close customer's consultation or patch test (then priced free;
+   * owner 2026-12-11: no longer — CLOSE waives only the deposit), and 0 on an
+   * NHS/student quote.
    */
   percent: number;
-  /** percent of amountPence, half a penny up (services/appointment-bill.ts). */
+  /**
+   * A standard quote: percent of amountPence, half a penny up
+   * (services/appointment-bill.ts). An NHS/student quote: how much cheaper the
+   * standard price less the tier discount is than the NHS price, else 0
+   * (pricing/tier-quote.ts priceForTier).
+   */
   discountPence: Pence;
   /** amountPence less the discount: what the deposit is worked out from. */
   payablePence: Pence;
   /** CLOSE: no deposit, so no card step. The price itself is unchanged (owner 2026-12-11). */
   waivesDeposit: boolean;
+  /** An NHS/student quote compared with its standard option: that option's list price. */
+  standardPence?: Pence;
 };
 
 export type QuoteLine =

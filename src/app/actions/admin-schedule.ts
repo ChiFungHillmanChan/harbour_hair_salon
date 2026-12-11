@@ -21,7 +21,7 @@ import {
 } from '@/app/services/treatwell-api';
 import { quoteForNewBooking } from '@/app/services/pricing/quote-service';
 import { quoteMatches, serializeQuote, type PriceQuote } from '@/app/services/pricing/quote';
-import { readCustomerTier, tierSnapshot, withTier } from '@/app/services/pricing/tier-quote';
+import { readCustomerTier, tierSnapshot, withTierFrom } from '@/app/services/pricing/tier-quote';
 import { isCustomerTier } from '@/app/lib/customer-tier';
 import { penceToDecimalString } from '@/app/services/pricing/money';
 import { recordedPrice } from '@/app/services/pricing/recorded-price';
@@ -197,7 +197,7 @@ export async function editAppointmentByAdmin(input: EditAppointmentInput): Promi
         // The tier the booking was made at, never today's (owner decision
         // 2026-12-10): a new service is discounted as the booking was. A
         // booking from before tiers keeps none.
-        newQuote = isCustomerTier(current.tierAtBooking) ? withTier(quoted.quote, current.tierAtBooking, quoted.service) : quoted.quote;
+        newQuote = isCustomerTier(current.tierAtBooking) ? await withTierFrom(tx, quoted.quote, current.tierAtBooking, quoted.service) : quoted.quote;
         service = quoted.service;
       }
 
@@ -456,7 +456,7 @@ export async function createAppointmentByAdmin(input: CreateAppointmentInput): P
       // The customer's tier applies to bookings staff enter too, automatically
       // (owner decision 2026-12-10, Q1.5): read here, in this transaction.
       // Staff lower a price further on the bill by hand.
-      const tiered = withTier(quote, await readCustomerTier(tx, user.id), service);
+      const tiered = await withTierFrom(tx, quote, await readCustomerTier(tx, user.id), service);
 
       const clashes = await describeAdminMoveClashes(tx, {
         // No row to exclude yet; '' never matches a cuid.

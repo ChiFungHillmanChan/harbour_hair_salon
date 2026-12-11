@@ -76,11 +76,29 @@ test('CLOSE: a consultation or patch test keeps its normal price (owner 2026-12-
   }
 });
 
-test('VIP never stacks with the NHS price: recorded as the tier with 0% off', async () => {
-  const f = fixture({ deposits: DEPOSITS, customerTier: 'VIP2' });
-  f.liveService.priceType = 'NHS';
-  assert.deepEqual(await f.actions.submitBooking(request('VIP2', withCard(2000))), { success: true, depositHeldPence: 2000 });
-  assert.deepEqual([f.rows[0].tierAtBooking, f.rows[0].tierDiscountPercent, f.rows[0].tierDiscountPence], ['VIP2', 0, 0]);
+test('VIP never stacks with the NHS price, and never pays more for choosing it: the cheaper of the two (owner 2026-12-10/11)', async () => {
+  // The £100 NHS option of a menu item whose standard option is £110: VIP2
+  // on standard is £88, so the customer pays £88 — £12 off the NHS line —
+  // and the 20% deposit is worked out from £88.
+  const vipWins = fixture({ deposits: DEPOSITS, customerTier: 'VIP2', standardPairPrice: '110.00' });
+  Object.assign(vipWins.liveService, { priceType: 'NHS', offeringId: 'cut' });
+  assert.deepEqual(await vipWins.actions.submitBooking(request('VIP2', withCard(1760))), { success: true, depositHeldPence: 1760 });
+  assert.equal(vipWins.attempts[0].quoteAmountPence, 8800);
+  assert.equal(vipWins.rows[0].priceAtBooking, '100.00', 'priceAtBooking stays the NHS list price');
+  assert.deepEqual([vipWins.rows[0].tierAtBooking, vipWins.rows[0].tierDiscountPercent, vipWins.rows[0].tierDiscountPence], ['VIP2', 20, 1200]);
+  assert.deepEqual(parseQuote(vipWins.rows[0].quoteJson)?.tier, { tier: 'VIP2', percent: 20, discountPence: 1200, payablePence: 8800, waivesDeposit: false, standardPence: 11000 });
+
+  // Standard £130: VIP2 there is £104, dearer than the £100 NHS price, which stands.
+  const nhsWins = fixture({ deposits: DEPOSITS, customerTier: 'VIP2', standardPairPrice: '130.00' });
+  Object.assign(nhsWins.liveService, { priceType: 'NHS', offeringId: 'cut' });
+  assert.deepEqual(await nhsWins.actions.submitBooking(request('VIP2', withCard(2000))), { success: true, depositHeldPence: 2000 });
+  assert.deepEqual([nhsWins.rows[0].tierAtBooking, nhsWins.rows[0].tierDiscountPercent, nhsWins.rows[0].tierDiscountPence], ['VIP2', 20, 0]);
+
+  // No standard option to compare with: the NHS price, nothing off.
+  const alone = fixture({ deposits: DEPOSITS, customerTier: 'VIP2' });
+  alone.liveService.priceType = 'NHS';
+  assert.deepEqual(await alone.actions.submitBooking(request('VIP2', withCard(2000))), { success: true, depositHeldPence: 2000 });
+  assert.deepEqual([alone.rows[0].tierDiscountPercent, alone.rows[0].tierDiscountPence], [20, 0]);
 });
 
 test('no tier: NONE is recorded, and the booking is exactly as before', async () => {

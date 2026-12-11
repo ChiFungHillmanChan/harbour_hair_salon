@@ -34,12 +34,3 @@ export const TIER_DISCOUNT_PERCENT: Record<CustomerTier, number> = {
 export function tierWaivesDeposit(tier: CustomerTier): boolean {
   return tier === 'CLOSE';
 }
-
-/**
- * The tier discount for a booking at this price type. VIP never stacks with
- * the NHS/student price (Q1.1): an NHS-priced booking takes 0.
- */
-export function tierDiscountPercentFor(tier: CustomerTier, priceType: string | null | undefined): number {
-  if (priceType === 'NHS') return 0;
-  return TIER_DISCOUNT_PERCENT[tier];
-}

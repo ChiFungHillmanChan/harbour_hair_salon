@@ -60,6 +60,9 @@ function fixture(options: { role?: string; conflicting?: boolean; existingUser?:
     'service-consult': serviceRow('service-consult', 'Colour Consultation', 20, 30, { isConsultation: true }),
     // An unverified NHS option: kept for the bookings that already use it, closed to new ones.
     'service-retired': serviceRow('service-retired', 'Dry Cut (Student & NHS)', 30, 30, { priceType: 'NHS', isPublic: false, isBookable: false }),
+    // A standard / NHS pair of one menu item (pricing/tier-quote.ts standardPairPence).
+    'service-cut': serviceRow('service-cut', 'Cut', 40, 30, { offeringId: 'cut' }),
+    'service-cut-nhs': serviceRow('service-cut-nhs', 'Cut (Student & NHS)', 36, 30, { offeringId: 'cut', priceType: 'NHS' }),
   };
   const activeOffer = async () => options.globalOffer ?? null;
 
@@ -84,7 +87,10 @@ function fixture(options: { role?: string; conflicting?: boolean; existingUser?:
         return { count: 1 };
       },
     },
-    service: { findUnique: async ({ where }: { where: { id: string } }) => services[where.id] ?? null },
+    service: {
+      findUnique: async ({ where }: { where: { id: string } }) => services[where.id] ?? null,
+      findFirst: async ({ where }: { where: Row }) => Object.values(services).find((row) => matchesWhere(row, where)) ?? null,
+    },
     stylist: { findUnique: async () => ({ id: 'stylist-1', isActive: true, treatwellExternalId: null }) },
     user: {
       findUnique: async ({ where }: { where: Row }) =>
@@ -513,6 +519,14 @@ test('an admin booking of a consultation for a close customer keeps its normal p
   const consultation = await actions.createAppointmentByAdmin(newBooking({ customer: { kind: 'existing', userId: 'user-9' }, serviceId: 'service-consult', expectedQuote: shownPrice('service-consult', 2000) }));
   assert.equal(consultation.success, true);
   assert.deepEqual([created[0].priceAtBooking, created[0].tierAtBooking, created[0].tierDiscountPercent, created[0].tierDiscountPence], ['20.00', 'CLOSE', 0, 0]);
+});
+
+test('an admin booking of an NHS/student option for a VIP: the cheaper of the NHS price and the standard price less the VIP discount', async () => {
+  const { actions, created } = fixture({ existingUser: { id: 'user-9', email: 'vip@example.test', name: 'Vera', role: 'USER', customerTier: 'VIP2' } });
+  const result = await actions.createAppointmentByAdmin(newBooking({ customer: { kind: 'existing', userId: 'user-9' }, serviceId: 'service-cut-nhs', expectedQuote: shownPrice('service-cut-nhs', 3600) }));
+  assert.equal(result.success, true);
+  // VIP2 on the £40 standard cut is £32, below the £36 NHS price: £4 off the NHS line.
+  assert.deepEqual([created[0].priceAtBooking, created[0].tierAtBooking, created[0].tierDiscountPercent, created[0].tierDiscountPence], ['36.00', 'VIP2', 20, 400]);
 });
 
 test('changing the service of a booking re-prices it at the tier it was booked at, never today\'s', async () => {

@@ -12,7 +12,8 @@ import { describeAdminMoveClashes, type MoveClash } from '@/app/services/admin-m
 import { BookingError, bookingErrorText, describeBookingError } from '@/app/services/booking-errors';
 import { invalidateStylistIcalFeed } from '@/app/services/stylist-ical-cache';
 import { changedTreatwellSyncStatus, getTreatwellApiConfiguration } from '@/app/services/treatwell-api';
-import { billSelect, bookedLineMinutes, loadBill } from '@/app/services/appointment-bill-loader';
+import { billSelect, bookedLineMinutes, loadBillInput } from '@/app/services/appointment-bill-loader';
+import { computeBill, LEGACY_FREE_BOOKED_LINE_PERCENT } from '@/app/services/appointment-bill';
 import { toPence } from '@/app/services/pricing/money';
 import { describeFault } from '@/app/lib/fault';
 import { translator } from '@/i18n/messages';
@@ -484,6 +485,7 @@ export type AdminBillView = {
   lines: AdminBillLine[];
   known: boolean;
   itemsTotalPence: number;
+  /** null when the discount is not one percent of the lines (NHS/student booking, legacy close consultation). */
   tierDiscountPercent: number | null;
   tierDiscountPence: number;
   creditPence: number;
@@ -510,7 +512,12 @@ export async function getAppointmentBillForAdmin(appointmentId: string): Promise
     },
   });
   if (!row) return { success: false, error: bookingErrorText(locale, 'APPOINTMENT_NOT_FOUND') };
-  const bill = loadBill(row);
+  const input = loadBillInput(row);
+  const bill = computeBill(input);
+  // One percent describes the discount only when it is a percent of every
+  // line: not on an NHS/student booking (its own line carries a frozen
+  // amount) nor on a legacy close consultation (100% of the booked line only).
+  const percentOfLines = input.bookedLineTierDiscountPence == null && (row.tierDiscountPercent ?? 0) < LEGACY_FREE_BOOKED_LINE_PERCENT;
   const reasons = new Map(row.items.map((item) => [item.id, item.reason]));
   // The virtual booked line has no row: its Chinese name is the published one, read only when it shows.
   const virtualZh = bill.lines.some((line) => line.id === null) ? await serviceNameZh(prisma, row.serviceId) : null;
@@ -528,7 +535,7 @@ export async function getAppointmentBillForAdmin(appointmentId: string): Promise
       })),
       known: bill.known,
       itemsTotalPence: bill.itemsTotalPence,
-      tierDiscountPercent: row.tierDiscountPercent,
+      tierDiscountPercent: percentOfLines ? row.tierDiscountPercent : null,
       tierDiscountPence: bill.tierDiscountPence,
       creditPence: bill.creditPence,
       dueTotalPence: bill.dueTotalPence,

@@ -6,6 +6,7 @@ import { BilingualContentEditor } from '@/components/admin/BilingualContentEdito
 import { updateService } from '@/app/actions/admin-services';
 import { getEditorState } from '@/app/services/content/drafts';
 import { formatGBP, penceToDecimalString, toPence } from '@/app/services/pricing/money';
+import { nhsPriceProblemsForService } from '@/app/services/pricing/nhs-price-check';
 import { getLocale, getT } from '@/i18n/server';
 import { HTML_LANG } from '@/i18n/config';
 
@@ -34,7 +35,13 @@ export default async function EditServicePage({
   ]);
 
   if (!service) notFound();
-  const editor = await prisma.$transaction((tx) => getEditorState(tx, 'SERVICE', service.id));
+  const [editor, [nhsProblem]] = await Promise.all([
+    prisma.$transaction((tx) => getEditorState(tx, 'SERVICE', service.id)),
+    // NHS/student price not below its standard pair: warned, never blocked (owner 2026-12-11).
+    nhsPriceProblemsForService(prisma, service),
+  ]);
+  const money = (pence: number) => formatGBP(pence, HTML_LANG[locale]);
+  const nhsWarning = nhsProblem ? t('serviceForm.nhsNotBelowStandard', { nhs: money(nhsProblem.nhsPence), standard: money(nhsProblem.standardPence) }) : null;
   const composite = service.surchargeBaseServiceId && service.surchargeAmount !== null
     ? { baseName: service.surchargeBase?.name ?? '—', surcharge: formatGBP(toPence(service.surchargeAmount), HTML_LANG[locale]) }
     : null;
@@ -91,6 +98,7 @@ export default async function EditServicePage({
         action={updateService}
         service={serviceLite}
         saved={Boolean(saved)}
+        nhsWarning={nhsWarning}
         existingCategories={categories.map((c) => c.category)}
         offerings={offerings}
       />

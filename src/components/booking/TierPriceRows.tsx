@@ -16,7 +16,7 @@ export type TierPreview = { tier: CustomerTier; tierDiscountPence: number; payab
  * Rows under the total: "VIP 1 discount −£4.50" and "Your price £40.50". A
  * close customer gets no rows: nothing is free for them, only the deposit is
  * waived (owner 2026-12-11; TierNoDepositNotice says so). A VIP on an
- * NHS/student price is told the discount does not apply there.
+ * NHS/student price is told which of the two prices applies.
  */
 export function TierPriceRows({ t, formatPrice, preview, priceType }: {
   t: TiersT;
@@ -27,10 +27,12 @@ export function TierPriceRows({ t, formatPrice, preview, priceType }: {
   const { tier, tierDiscountPence, payablePence } = preview;
   if (tier === 'NONE') return null;
   const label = t(`label.${tier}`);
+  // A VIP on an NHS/student option pays the cheaper of the NHS price and the
+  // standard price less the VIP discount, never both (owner rule
+  // 2026-12-10/11): the server worked out which; this says which it was.
+  const vipOnNhs = (tier === 'VIP1' || tier === 'VIP2') && priceType === 'NHS';
   if (tierDiscountPence <= 0) {
-    return (tier === 'VIP1' || tier === 'VIP2') && priceType === 'NHS'
-      ? <p className="mt-2 text-xs text-zinc-500">{t('booking.notWithNhs', { tier: label })}</p>
-      : null;
+    return vipOnNhs ? <p className="mt-2 text-xs text-zinc-500">{t('booking.nhsIsLower', { tier: label })}</p> : null;
   }
   return (
     <>
@@ -44,6 +46,7 @@ export function TierPriceRows({ t, formatPrice, preview, priceType }: {
           {formatPrice(payablePence)}
         </dd>
       </div>
+      {vipOnNhs && <p className="mt-2 text-xs text-zinc-500">{t('booking.standardIsLower', { tier: label })}</p>}
     </>
   );
 }

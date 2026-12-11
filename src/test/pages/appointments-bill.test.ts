@@ -105,7 +105,7 @@ test('in Chinese the lines carry their Chinese names, and the booked service its
 });
 
 test('a cancelled booking, or one whose price was never recorded, shows no bill', () => {
-  const base = { priceAtBooking: '45.00', tierDiscountPercent: null, consultationCreditPence: null, service: { name: 'Haircut' }, items: [line('c', 'CUSTOM', 'Add colour', 4500)] };
+  const base = { priceAtBooking: '45.00', quoteJson: null, tierDiscountPercent: null, tierDiscountPence: null, consultationCreditPence: null, service: { name: 'Haircut' }, items: [line('c', 'CUSTOM', 'Add colour', 4500)] };
   assert.equal(customerBillView({ ...base, status: 'CANCELLED' }, { locale: 'en-GB', bookedName: 'Haircut' }), null);
   assert.equal(customerBillView({ ...base, priceAtBooking: null, status: 'CONFIRMED' }, { locale: 'en-GB', bookedName: 'Haircut' }), null);
   assert.ok(customerBillView({ ...base, status: 'COMPLETED' }, { locale: 'en-GB', bookedName: 'Haircut' }));

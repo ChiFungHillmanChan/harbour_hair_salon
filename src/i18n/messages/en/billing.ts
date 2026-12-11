@@ -47,6 +47,8 @@ const billing = {
     goBack: 'Go back',
     itemsTotal: 'Items',
     tierDiscount: 'VIP discount ({percent}%)',
+    /** The discount when it is not one percent of the lines (an NHS/student booking, a legacy close consultation). */
+    tierDiscountPlain: 'Tier discount',
     credit: 'Consultation credit',
     depositPaid: 'Deposit paid',
     paidInSalon: 'Paid in the salon',
