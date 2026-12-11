@@ -48,14 +48,15 @@ function card(locale: Locale, extra: Record<string, unknown>) {
 }
 
 test('a VIP booking: the discount line is mounted, and what is left to pay comes off the discounted price', () => {
-  const vip = card('en-GB', { tierDiscount: { tier: 'VIP2', pence: 2000 }, deposit: { state: 'PAID', amountPence: 4000 } });
+  // leftToPayPence is computeBill's, worked out by the page (appointments-bill.test.ts).
+  const vip = card('en-GB', { tierDiscount: { tier: 'VIP2', pence: 2000 }, deposit: { state: 'PAID', amountPence: 4000 }, leftToPayPence: 4000 });
   assert.deepEqual(elements(vip).find((node) => node.type === TierDiscountLine)?.props.discount, { tier: 'VIP2', pence: 2000 });
   // £100 − £20 VIP 2 − £40 deposit.
   assert.ok(text(vip).includes('To pay in the salon: £40.00'), text(vip));
   // With a consultation credit too: £100 − £20 − £15.
-  assert.ok(text(card('en-GB', { tierDiscount: { tier: 'VIP2', pence: 2000 }, consultationCreditPence: 1500 })).includes('To pay in the salon: £65.00'));
+  assert.ok(text(card('en-GB', { tierDiscount: { tier: 'VIP2', pence: 2000 }, consultationCreditPence: 1500, leftToPayPence: 6500 })).includes('To pay in the salon: £65.00'));
   // No tier, no credit: no remainder line, as before.
-  assert.ok(!text(card('en-GB', {})).includes('To pay in the salon'));
+  assert.ok(!text(card('en-GB', { leftToPayPence: 10000 })).includes('To pay in the salon'));
 });
 
 test('the discount line reads "VIP 1 discount: −£4.50" in both languages, and nothing for NONE or zero', () => {

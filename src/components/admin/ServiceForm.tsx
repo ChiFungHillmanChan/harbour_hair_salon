@@ -42,6 +42,12 @@ interface ServiceFormProps {
   action: FormAction;
   service?: ServiceLite;
   saved?: boolean;
+  /**
+   * The page's own check on load (services/pricing/nhs-price-check.ts): this
+   * option's NHS/student price is not below its standard price. A warning
+   * only, never a block (owner 2026-12-11); a save answers with its own.
+   */
+  nhsWarning?: string | null;
   existingCategories: string[];
   offerings: { id: string; key: string; name: string }[];
 }
@@ -60,7 +66,7 @@ const labelClass = 'block text-xs font-medium uppercase tracking-wider text-zinc
  * are snapshotted in memory (usePreservedForm) and written back after the
  * page remounts in the other language.
  */
-export function ServiceForm({ mode, action, service, saved, existingCategories, offerings }: ServiceFormProps) {
+export function ServiceForm({ mode, action, service, saved, nhsWarning, existingCategories, offerings }: ServiceFormProps) {
   const t = useT('adminCatalog');
   const tc = useT('common');
   const tp = useT('pricing');
@@ -82,6 +88,12 @@ export function ServiceForm({ mode, action, service, saved, existingCategories, 
       {saved && state.status === 'idle' && (
         <div className="bg-emerald-50 border border-emerald-200 text-emerald-700 px-4 py-3 rounded text-sm" role="status">
           ✓ {t('serviceForm.saved')}
+        </div>
+      )}
+
+      {nhsWarning && state.status === 'idle' && (
+        <div className="bg-amber-50 border border-amber-200 text-amber-800 px-4 py-3 rounded text-sm" role="status">
+          {nhsWarning}
         </div>
       )}
 
@@ -263,7 +275,10 @@ export function ServiceForm({ mode, action, service, saved, existingCategories, 
             its top was off-screen when staff pressed Save (2026-12-03). */}
         <div className="flex flex-col-reverse items-stretch gap-2 sm:flex-row sm:items-center sm:gap-4">
           {state.status === 'success' && (
-            <p className="text-sm text-emerald-700" role="status">✓ {t('serviceForm.saved')}</p>
+            <div role="status">
+              <p className="text-sm text-emerald-700">✓ {t('serviceForm.saved')}</p>
+              {state.warning && <p className="mt-1 max-w-md text-sm text-amber-800">{state.warning}</p>}
+            </div>
           )}
           {state.status === 'error' && (
             <p className="text-sm text-red-700" role="alert">{state.message}</p>

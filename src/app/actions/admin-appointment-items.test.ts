@@ -38,7 +38,7 @@ function fixture(options: {
       status: options.status ?? 'CONFIRMED', date: START, durationAtBooking: 45 as number | null,
       priceAtBooking: options.priceAtBooking === undefined ? '45.00' : options.priceAtBooking,
       notificationVersion: 3, treatwellBookingId: null, treatwellSyncStatus: 'NOT_REQUIRED', updatedAt: UPDATED_AT,
-      tierDiscountPercent: 10 as number | null, consultationCreditPence: null as number | null,
+      quoteJson: null as string | null, tierDiscountPercent: 10 as number | null, tierDiscountPence: null as number | null, consultationCreditPence: null as number | null,
       stylist: { treatwellExternalId: null },
       service: { name: 'Haircut', duration: 45, treatwellExternalId: null },
       payments: [] as Row[],
@@ -416,6 +416,17 @@ test('a cancelled booking\'s bill cannot change', async () => {
   const { actions, state } = fixture({ status: 'CANCELLED' });
   assert.deepEqual(await actions.addAppointmentItem(custom() as never), { success: false, error: 'A cancelled booking’s bill cannot be changed.' });
   assert.equal(state.items.length, 0);
+});
+
+test('an NHS/student booking\'s bill: its frozen discount on the booked line, the VIP percent on added lines, no single percent shown', async () => {
+  const { actions, state } = fixture({ priceAtBooking: '36.00', items: [{ id: 'colour', kind: 'CUSTOM', label: 'Add colour', pricePence: 5000 }] });
+  Object.assign(state.appointment, {
+    quoteJson: JSON.stringify({ schema: 1, amountPence: 3600, priceType: 'NHS', vatDisplay: 'EXCLUDED' }),
+    tierDiscountPercent: 20, tierDiscountPence: 400,
+  });
+  const result = await actions.getAppointmentBillForAdmin('appt-1');
+  assert.ok(result.success);
+  assert.deepEqual([result.bill.tierDiscountPercent, result.bill.tierDiscountPence, result.bill.dueTotalPence], [null, 400 + 1000, 3600 + 5000 - 1400]);
 });
 
 test('an item on another booking is not found', async () => {

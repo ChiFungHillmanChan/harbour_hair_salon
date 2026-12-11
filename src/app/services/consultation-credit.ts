@@ -25,8 +25,10 @@ export type ConsultationCreditCandidate = {
   priceAtBooking: { toString(): string } | null;
   /**
    * The customer tier discount taken off it at booking (pricing/tier-quote.ts):
-   * the credit is what the customer actually paid, so a close customer's free
-   * consultation credits nothing. Absent/null on bookings before tiers.
+   * the credit is what the customer actually paid, so a consultation a close
+   * customer booked as free (2026-12-10/11, before the owner's correction: CLOSE
+   * now waives only the deposit) credits nothing. Absent/null on bookings
+   * before tiers.
    */
   tierDiscountPence?: number | null;
   service: { isConsultation: boolean; isPatchTest: boolean };

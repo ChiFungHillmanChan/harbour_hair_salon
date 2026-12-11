@@ -12,7 +12,9 @@ import { getActionLocale, getActionT } from '@/i18n/request';
 import { localizeHref } from '@/i18n/paths';
 import { ContentError, createPublished, deleteContent } from '@/app/services/content/drafts';
 import { HAIR_LENGTHS, PRICE_NATURES, PRICE_TYPES, VAT_DISPLAYS } from '@/app/services/pricing/policy';
-import { parsePoundsInput, penceToDecimalString, toPence } from '@/app/services/pricing/money';
+import { formatGBP, parsePoundsInput, penceToDecimalString, toPence } from '@/app/services/pricing/money';
+import { nhsPriceProblemsForService } from '@/app/services/pricing/nhs-price-check';
+import { HTML_LANG } from '@/i18n/config';
 import { AdminNoticeError } from '@/app/lib/admin-notice';
 
 async function requireAdmin() {
@@ -82,7 +84,8 @@ const settingsSchema = z.object({
 export type ServiceActionState =
   | { status: 'idle' }
   | { status: 'error'; message: string }
-  | { status: 'success' };
+  /** `warning`: saved, but an NHS/student price is not below its standard price (owner 2026-12-11: warn, never block). */
+  | { status: 'success'; warning?: string };
 
 async function errorState(code: string): Promise<ServiceActionState> {
   const t = await getActionT('adminCatalog');
@@ -114,6 +117,15 @@ function parseDepositOverride(formData: FormData, pricePence: number): { ok: tru
 async function assertOfferingExists(offeringId: string | null) {
   if (!offeringId) return true;
   return Boolean(await prisma.serviceOffering.findUnique({ where: { id: offeringId }, select: { id: true } }));
+}
+
+/** The staff warning for this service's NHS/student pair, in the admin's language, or null. */
+async function nhsPriceWarningText(id: string, offeringId: string | null): Promise<string | null> {
+  const [problem] = await nhsPriceProblemsForService(prisma, { id, offeringId });
+  if (!problem) return null;
+  const [t, locale] = await Promise.all([getActionT('adminCatalog'), getActionLocale()]);
+  const money = (pence: number) => formatGBP(pence, HTML_LANG[locale]);
+  return t('serviceForm.nhsNotBelowStandard', { nhs: money(problem.nhsPence), standard: money(problem.standardPence) });
 }
 
 function refreshServicePages() {
@@ -207,7 +219,10 @@ export async function updateService(
   refreshServicePages();
   await revalidateCategoryPages();
 
-  return { status: 'success' };
+  // Read after the save: the price type, menu item or length may have just
+  // made the pair. Only ever a warning (owner 2026-12-11).
+  const warning = await nhsPriceWarningText(id, parsed.data.offeringId);
+  return warning ? { status: 'success', warning } : { status: 'success' };
 }
 
 export async function deleteService(formData: FormData): Promise<void> {

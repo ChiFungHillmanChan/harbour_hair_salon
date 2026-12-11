@@ -21,9 +21,10 @@ const tiers = {
   /** The booking page's price block (components/booking/TierPriceRows.tsx). */
   booking: {
     priceAfter: 'Your price',
-    free: 'Free for close customers',
-    noDeposit: 'No deposit needed. As a close customer of the salon you pay nothing now; the salon will confirm your request.',
-    notWithNhs: 'Your {tier} discount does not apply to NHS or student prices.',
+    noDeposit: 'No deposit needed. As a close customer of the salon you pay nothing now: the price is paid in the salon. The salon will confirm your request.',
+    /** A VIP on an NHS/student option (pricing/tier-quote.ts priceForTier): never both, the cheaper of the two. */
+    nhsIsLower: 'Your {tier} discount is not combined with an NHS or student price. You pay whichever is lower: here, the NHS or student price.',
+    standardIsLower: 'Your {tier} discount is not combined with an NHS or student price. You pay whichever is lower: here, the standard price less your {tier} discount.',
   },
   /** Admin → Users: every customer, with the tier select. */
   users: {
@@ -60,8 +61,8 @@ const tiers = {
     title: 'Customer tiers',
     set: 'The salon may give a customer a tier: VIP 1, VIP 2 or close customer. Only the salon sets or changes a tier; you cannot apply for one or change it yourself, and the salon may change or remove it at any time. A tier belongs to your account and cannot be transferred or sold.',
     vip: 'VIP 1 takes 10% and VIP 2 takes 20% off the listed price of a service. The discount is worked out when you book and shown before you confirm; any deposit is worked out from the price after the discount. A change of tier applies to new bookings, not to ones already made.',
-    close: 'Close customers pay no deposit and nothing for a consultation or patch test; treatments are at the normal price. The salon still confirms each booking request.',
-    noCombine: 'A tier discount is not combined with NHS or student prices: those prices stay as they are. It has no cash value.',
+    close: 'Close customers pay no deposit (no booking fee) when they book online. Every service, consultations and patch tests included, is at its normal price and paid in the salon. The salon still confirms each booking request.',
+    noCombine: 'A tier discount is never combined with an NHS or student price. If you choose the NHS or student option, you pay whichever is lower: the NHS or student price, or the standard price less your tier discount. A tier discount has no cash value.',
   },
   privacy: {
     use: '<b>To apply your customer tier:</b> if the salon gives you one, we record the tier, when it was set and by which staff member, and the discount on each booking. Basis: contract (it sets the price of the service you book).',

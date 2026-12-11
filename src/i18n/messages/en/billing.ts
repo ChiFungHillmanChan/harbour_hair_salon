@@ -47,6 +47,8 @@ const billing = {
     goBack: 'Go back',
     itemsTotal: 'Items',
     tierDiscount: 'VIP discount ({percent}%)',
+    /** The discount when it is not one percent of the lines (an NHS/student booking, a legacy close consultation). */
+    tierDiscountPlain: 'Tier discount',
     credit: 'Consultation credit',
     depositPaid: 'Deposit paid',
     paidInSalon: 'Paid in the salon',
@@ -151,6 +153,9 @@ const billing = {
     PAYMENT_NOT_FOUND: 'This payment no longer exists. Refresh the page.',
     ALREADY_VOIDED: 'This payment is already void.',
     FAILED: 'That did not save. Try again.',
+    NOTHING_LEFT_TO_PAY: 'Nothing is left to pay for this booking.',
+    OVER_LEFT_TO_PAY: 'Only {amount} is left to pay for this booking: record that much at most.',
+    LEFT_TO_PAY_CHANGED: 'What is left to pay has changed (another payment or a bill change). Refresh the page and check it.',
   },
   /** The number boxes on Admin → Today and Admin → Users (plan §6; services/admin-stats.ts). */
   stats: {

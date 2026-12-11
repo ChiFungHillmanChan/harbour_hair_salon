@@ -100,7 +100,7 @@ const SERVICES = [
   { id: 'retired', name: 'Old Perm', category: 'Perms', duration: 90, amountPence: 1000, isBookable: false },
 ] as DialogService[];
 
-function mount(answers: Partial<Record<'add' | 'update' | 'remove', (input: Record<string, unknown>) => Promise<unknown>>> = {}, locale: Locale = 'en-GB') {
+function mount(answers: Partial<Record<'add' | 'update' | 'remove', (input: Record<string, unknown>) => Promise<unknown>>> = {}, locale: Locale = 'en-GB', bill: AdminBillView = BILL) {
   const state: unknown[] = [];
   let cursor = 0;
   const calls: { action: string; input: Record<string, unknown> }[] = [];
@@ -131,7 +131,7 @@ function mount(answers: Partial<Record<'add' | 'update' | 'remove', (input: Reco
   });
   const render = () => {
     cursor = 0;
-    return elements(AppointmentItemsPanel({ bill: BILL, updatedAt: guard.expectedUpdatedAt, services: SERVICES, onSaved: () => { saved++; } }));
+    return elements(AppointmentItemsPanel({ bill, updatedAt: guard.expectedUpdatedAt, services: SERVICES, onSaved: () => { saved++; } }));
   };
   const button = (label: string | RegExp, nodes = render()) => {
     const found = nodes.find((node) => node.type === 'button' && (typeof label === 'string' ? text(node) === label : label.test(text(node))));
@@ -157,6 +157,12 @@ test('the bill shows every line, the VIP discount, the deposit and what is left 
   assert.equal(nodes.filter((node) => node.type === 'button' && text(node) === 'Remove').length, 2);
   const zh = text(mount({}, 'zh-HK').render());
   assert.ok(zh.includes('剪髮') && zh.includes('加染') && zh.includes('尚欠'));
+});
+
+test('a discount that is not a percent of the lines (an NHS/student booking, a legacy close consultation) is shown without one', () => {
+  const nhs = { ...BILL, tierDiscountPercent: null, tierDiscountPence: 400 };
+  assert.ok(text(mount({}, 'en-GB', nhs).render()).includes('Tier discount−£4.00'));
+  assert.ok(text(mount({}, 'zh-HK', nhs).render()).includes('等級折扣−£4.00'));
 });
 
 test('adding a service offers only bookable ones, prefills its price and minutes, and a saved line closes the dialog', async () => {

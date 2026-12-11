@@ -31,7 +31,8 @@ export const DISCOUNTS_PAUSED = true as const;
 // customer by an administrator only (never typed or claimed by the customer),
 // read from their row on the server for every quote (pricing/tier-quote.ts),
 // and already has the combination rule the pause waits for — it never stacks
-// with the NHS/student price (lib/customer-tier.ts tierDiscountPercentFor).
+// with the NHS/student price: the customer pays the cheaper of the two
+// (pricing/tier-quote.ts priceForTier, owner rule 2026-12-10/11).
 
 export const PRICE_TYPES = ['STANDARD', 'NHS'] as const;
 export type PriceType = (typeof PRICE_TYPES)[number];

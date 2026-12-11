@@ -51,7 +51,7 @@ export function depositForQuote(input: {
   quoteAmountPence: Pence;
   settings: DepositSettings;
   overridePence: Pence | null;
-  /** A close customer (lib/customer-tier.ts tierWaivesPayment): no deposit at all, whatever the policy. */
+  /** A close customer (lib/customer-tier.ts tierWaivesDeposit): no deposit at all, whatever the policy. */
   waived?: boolean;
 }): DepositQuote {
   const policy: DepositPolicy = {

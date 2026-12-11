@@ -593,8 +593,10 @@ taken deposit towards the bill; **Re-check payment** asks Square again; **Mark r
 outside the website** (shown next to it only for a refund Square has not confirmed) records that you
 refunded the customer yourself, so the website never sends that refund (review 2).
 
-**Refund deposit, booking kept (2026-12-10).** On a confirmed or completed booking whose deposit was
-taken (or kept), the booking dialog shows **Refund deposit** beside the deposit. It opens a panel:
+**Refund deposit, booking kept (2026-12-10).** On any booking whose deposit was taken (or kept) —
+confirmed, completed, or cancelled with the deposit kept (since 2026-12-11: goodwill after a late
+cancellation or a no-show; open it from "Cancelled bookings" under the day/week grid or the phone's
+agenda) — the booking dialog shows **Refund deposit** beside the deposit. It opens a panel:
 the amount (prefilled to everything still refundable; type less for a part refund), a reason (for
 staff, required) and "Email the customer" (ticked). Pressing **Refund £X** sends it to Square; the
 booking is not cancelled or changed. Once Square accepts, the deposit reads **Refunded £X** at once,

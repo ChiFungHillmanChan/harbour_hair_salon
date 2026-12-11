@@ -7,7 +7,9 @@ const REMOVED = new Date('2026-12-10T10:00:00Z');
 function row(overrides: Partial<BillSource> = {}): BillSource {
   return {
     priceAtBooking: '45.00',
+    quoteJson: null,
     tierDiscountPercent: null,
+    tierDiscountPence: null,
     consultationCreditPence: null,
     service: { name: 'Haircut' },
     items: [],
@@ -20,6 +22,8 @@ function row(overrides: Partial<BillSource> = {}): BillSource {
 test('billSelect reads the columns computeBill needs, removed lines and voided payments included', () => {
   assert.equal(billSelect.priceAtBooking, true);
   assert.equal(billSelect.tierDiscountPercent, true);
+  assert.equal(billSelect.tierDiscountPence, true);
+  assert.equal(billSelect.quoteJson, true);
   assert.equal(billSelect.consultationCreditPence, true);
   assert.deepEqual(Object.keys(billSelect.items.select).sort(), ['durationMin', 'id', 'kind', 'label', 'labelZh', 'pricePence', 'removedAt']);
   assert.deepEqual(billSelect.payments.select, { amountPence: true, voidedAt: true });
@@ -87,6 +91,21 @@ test('lines, tier discount, credit and salon payments flow through to the bill',
   assert.equal(bill.dueTotalPence, 7550);
   assert.equal(bill.paidTotalPence, 3500);
   assert.equal(bill.leftToPayPence, 4050);
+});
+
+test('an NHS/student-priced booking bills its booked line at the frozen discount; a standard one at the percent', () => {
+  const quote = (priceType: string) => JSON.stringify({ schema: 1, amountPence: 3600, priceType, vatDisplay: 'EXCLUDED' });
+  const nhs = row({ priceAtBooking: '36.00', quoteJson: quote('NHS'), tierDiscountPercent: 20, tierDiscountPence: 400 });
+  assert.equal(loadBillInput(nhs).bookedLineTierDiscountPence, 400);
+  assert.equal(loadBill(nhs).dueTotalPence, 3200);
+  // Booked before 2026-12-11 (NHS froze 0%, 0p): unchanged, nothing off.
+  assert.equal(loadBill(row({ priceAtBooking: '36.00', quoteJson: quote('NHS'), tierDiscountPercent: 0, tierDiscountPence: 0 })).dueTotalPence, 3600);
+  // A standard quote, an unreadable one, or none: the percent, as before.
+  for (const quoteJson of [quote('STANDARD'), 'not json', null]) {
+    const standard = row({ priceAtBooking: '36.00', quoteJson, tierDiscountPercent: 20, tierDiscountPence: 720 });
+    assert.equal(loadBillInput(standard).bookedLineTierDiscountPence, null, String(quoteJson));
+    assert.equal(loadBill(standard).dueTotalPence, 2880);
+  }
 });
 
 test('payments may be left out by a caller that never shows them', () => {

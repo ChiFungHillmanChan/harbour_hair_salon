@@ -99,6 +99,8 @@ export function bookingFixture(options: {
   savedPhone?: string | null;
   /** The signed-in customer's tier (User.customerTier; default NONE). `setCustomerTier` changes it later. */
   customerTier?: string;
+  /** The standard option paired with an NHS/student service (pricing/tier-quote.ts standardPairPence); default none. */
+  standardPairPrice?: string;
 } = {}) {
   /** The signed-in customer and their address; `asCustomer` switches them (every account is verified). */
   let customerId = 'user-1';
@@ -151,7 +153,10 @@ export function bookingFixture(options: {
   type AttemptWhere = Partial<Pick<AttemptRow, 'id' | 'userId' | 'status' | 'appointmentId'>>;
   const attemptMatches = (row: AttemptRow, where: AttemptWhere) => Object.entries(where).every(([key, value]) => row[key as keyof AttemptRow] === value);
   const tx = {
-    service: { findUnique: async () => liveService },
+    service: {
+      findUnique: async () => liveService,
+      findFirst: async () => (options.standardPairPrice === undefined ? null : { price: options.standardPairPrice }),
+    },
     siteSettings: { findUnique: async () => options.deposits ?? null },
     stylist: {
       findUnique: async ({ where }: { where: { id: string } }) => ({ id: where.id, name: where.id, isActive: true, treatwellExternalId: null }),

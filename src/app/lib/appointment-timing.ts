@@ -19,7 +19,12 @@ export function hasAppointmentStarted(date: Date | string, now: Date = new Date(
  * "pencil in" is PENDING too) and closing it would free that time for resale.
  */
 export function hasAppointmentEnded(date: Date | string, minutes: number, now: Date = new Date()): boolean {
-  return new Date(date).getTime() + minutes * 60_000 <= now.getTime();
+  return appointmentEndsAt(date, minutes).getTime() <= now.getTime();
+}
+
+/** When the visit is over: its start plus `minutes` (hasAppointmentEnded's instant). */
+export function appointmentEndsAt(date: Date | string, minutes: number): Date {
+  return new Date(new Date(date).getTime() + minutes * 60_000);
 }
 
 /** "We couldn't confirm your request in time" is only worth sending this soon after the requested time. */

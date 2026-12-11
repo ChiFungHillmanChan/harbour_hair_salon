@@ -105,7 +105,7 @@ test('in Chinese the lines carry their Chinese names, and the booked service its
 });
 
 test('a cancelled booking, or one whose price was never recorded, shows no bill', () => {
-  const base = { priceAtBooking: '45.00', tierDiscountPercent: null, consultationCreditPence: null, service: { name: 'Haircut' }, items: [line('c', 'CUSTOM', 'Add colour', 4500)] };
+  const base = { priceAtBooking: '45.00', quoteJson: null, tierDiscountPercent: null, tierDiscountPence: null, consultationCreditPence: null, service: { name: 'Haircut' }, items: [line('c', 'CUSTOM', 'Add colour', 4500)] };
   assert.equal(customerBillView({ ...base, status: 'CANCELLED' }, { locale: 'en-GB', bookedName: 'Haircut' }), null);
   assert.equal(customerBillView({ ...base, priceAtBooking: null, status: 'CONFIRMED' }, { locale: 'en-GB', bookedName: 'Haircut' }), null);
   assert.ok(customerBillView({ ...base, status: 'COMPLETED' }, { locale: 'en-GB', bookedName: 'Haircut' }));
@@ -159,4 +159,30 @@ test('the card lists the lines, the new total, what is paid and what is left, in
   const zh = renderCard('zh-HK', { bill: { ...BILL, leftToPayPence: -500 } });
   assert.ok(zh.includes('你的帳單') && zh.includes('總額 £71.00') && zh.includes('多付了 £5.00'));
   assert.ok(!renderCard('en-GB', {}).includes('Your bill'), 'no bill, no section');
+});
+
+// Review 2026-12-11 #3: after a part staff refund the deposit's state is
+// REFUNDED, and the card used to take a deposit off only while it was PAID, so
+// a VIP booking with £20 taken and £5 given back showed £15 more to pay in the
+// salon than Admin → Today. The card now shows computeBill's left to pay.
+test('My Bookings shows the same left to pay as computeBill after a part refund of the deposit', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2099-09-01T12:00:00Z') });
+  const { cards: shown } = await cards([
+    row('part-refund', {
+      priceAtBooking: '100.00', tierDiscountPercent: 10, tierAtBooking: 'VIP1', tierDiscountPence: 1000,
+      paymentAttempt: { status: 'CAPTURED', amountPence: 2000, refunds: [{ status: 'COMPLETED', amountPence: 500 }] },
+    }),
+    row('no-price', { priceAtBooking: null }),
+    row('cancelled', { status: 'CANCELLED', priceAtBooking: '100.00', tierDiscountPercent: 10, tierAtBooking: 'VIP1', tierDiscountPence: 1000 }),
+  ]);
+  const byId = new Map(shown.map((card) => [card.id, card]));
+  // £100 − £10 VIP 1 − (£20 − £5) deposit net.
+  assert.equal(byId.get('part-refund')?.leftToPayPence, 7500);
+  assert.equal(byId.get('no-price')?.leftToPayPence, null, 'an unknown price has nothing to work out');
+  assert.equal(byId.get('cancelled')?.leftToPayPence, null, 'a cancelled booking owes nothing');
+  const card = byId.get('part-refund')!;
+  for (const [locale, expected] of [['en-GB', 'To pay in the salon: £75.00'], ['zh-HK', '到店繳付：£75.00']] as const) {
+    const shownText = renderCard(locale, { ...card, date: '2099-09-14T12:00:00.000Z' });
+    assert.ok(shownText.includes(expected), shownText);
+  }
 });

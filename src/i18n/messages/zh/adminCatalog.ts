@@ -6,6 +6,7 @@ const adminCatalog: Localized<Messages['adminCatalog']> = {
     newTitle: '新增服務',
     newIntro: '於價目表新增服務或價格選項。',
     saved: '已成功儲存。',
+    nhsNotBelowStandard: '請檢查價錢：NHS／學生價（{nhs}）不低於同一選項及長度的標準價（{standard}），選擇此價的客人會付同樣或更多。這只是提示，不會阻止儲存。',
     settingsTitle: '服務設定',
     settingsHelp: '這些設定儲存後即時於兩種語言生效。顧客可見的文字及價格於上方編輯，發布後才會公開。',
     price: '價格（£）',
@@ -79,6 +80,7 @@ const adminCatalog: Localized<Messages['adminCatalog']> = {
     title: '服務及價目',
     intro: '新增、編輯及停用服務和價格選項。設定儲存後即時生效；名稱、描述及價格須以兩種語言發布後，才會於<link>公開服務頁</link>顯示。',
     newService: '新增服務',
+    nhsNotBelowStandard: '不低於標準價（{amount}）：請檢查',
     stats: {
       total: '服務總數',
       categories: '類別',

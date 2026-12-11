@@ -83,11 +83,14 @@ test('a double click refunds once: the second sees the deposit changed', async (
   assert.deepEqual(await h.run(), { kind: 'NOTHING_LEFT' });
 });
 
-test('only a confirmed or completed booking with a deposit taken; nothing is written otherwise', async () => {
-  for (const status of ['PENDING', 'CANCELLED']) {
+test('whatever the booking status, only a deposit actually taken can be refunded; nothing is written otherwise', async () => {
+  // CLAUDE.md §7 "works whatever the status" (2026-12-11): a request whose
+  // deposit was taken, a confirmed, completed or cancelled booking alike.
+  for (const status of ['PENDING', 'CONFIRMED', 'COMPLETED', 'CANCELLED']) {
     const h = harness({ appointments: [booking('appt', status)] });
-    assert.deepEqual(await h.run(), { kind: 'WRONG_STATUS', status }, status);
-    assert.deepEqual([h.refunds('dep'), h.square.calls.refund], [[], []]);
+    const outcome = await h.run({ amountPence: 500 });
+    assert.deepEqual(outcome.kind === 'SENT' && [outcome.amountPence, outcome.status], [500, 'PENDING'], status);
+    assert.equal(h.tables.appointment.find((row) => row.id === 'appt')!.status, status, 'the booking itself never changes');
   }
   for (const status of ['AUTHORIZED', 'CAPTURING', 'CAPTURE_UNKNOWN', 'VOIDED', 'EXPIRED']) {
     const h = harness({ attempts: [attempt({ id: 'dep', appointmentId: 'appt', status })] });
@@ -116,6 +119,42 @@ test('a kept deposit given back is no longer kept: reconciliation and the attent
   assert.deepEqual(depositView({ ...h.attempt('dep'), refunds: h.refunds('dep') }), { state: 'REFUNDED', amountPence: 2000, inTransit: true });
   const attention = await collectPaymentAttention(h.db as never, minutes(3 * 60), pageWindows(minutes(3 * 60)));
   assert.deepEqual([attention.attempts, attention.refunds], [[], []]);
+});
+
+test('a cancelled booking whose deposit was kept (late cancel, no-show): staff may give some or all of it back as goodwill', async () => {
+  for (const amountPence of [800, 2000]) {
+    const h = harness({
+      appointments: [booking('appt', 'CANCELLED')],
+      attempts: [attempt({ id: 'dep', appointmentId: 'appt', status: 'KEPT' })],
+    });
+    const seenBySquare: string[] = [];
+    h.square.script.refund = async (real) => {
+      // Claimed before Square is asked, outside the transaction that claimed it.
+      seenBySquare.push(...h.refunds('dep').map((row) => row.status));
+      return real();
+    };
+    const outcome = await h.run({ amountPence, expectedRefundablePence: 2000, note: 'goodwill after a late cancel' });
+    assert.deepEqual(outcome.kind === 'SENT' && [outcome.amountPence, outcome.status], [amountPence, 'PENDING'], String(amountPence));
+    assert.deepEqual(seenBySquare, ['SUBMITTING']);
+    assert.equal(h.tables.appointment.find((row) => row.id === 'appt')!.status, 'CANCELLED', 'the booking stays cancelled');
+    assert.equal(h.attempt('dep').status, 'CAPTURED', 'a refunded keep is no longer a keep');
+    assert.equal(h.refunds('dep')[0].reason, 'STAFF_REFUND');
+    // The pages: refunded, and what is left may still be refunded.
+    const view = adminDepositView({ ...h.attempt('dep'), refunds: h.refunds('dep') });
+    assert.deepEqual([view?.state, view?.amountPence, view?.refundablePence], ['REFUNDED', amountPence, amountPence < 2000 ? 2000 - amountPence : undefined]);
+    // Neither the attention list nor the daily run reads it as money taken on
+    // a cancelled booking: nobody is alerted, nothing more is refunded.
+    const attention = await collectPaymentAttention(h.db as never, minutes(3 * 60), pageWindows(minutes(3 * 60)));
+    assert.deepEqual([attention.attempts, attention.refunds], [[], []]);
+    const square = h.square;
+    await createPaymentReconciliation({ db: h.db as never, config: { environment: 'sandbox', locationId: 'fixture-location' }, gatewayFor: () => square.gateway as never, now: () => NOW }).reconcileAll();
+    assert.equal(h.refunds('dep').length, 1, 'the kept rest is never refunded by itself');
+    assert.equal(h.square.calls.refund.length, 1);
+  }
+  // A colleague refunding the rest meanwhile: the stale dialog is refused.
+  const raced = harness({ appointments: [booking('appt', 'CANCELLED')], attempts: [attempt({ id: 'dep', appointmentId: 'appt', status: 'KEPT' })] });
+  await raced.run({ amountPence: 2000 });
+  assert.deepEqual(await raced.run({ amountPence: 2000, expectedRefundablePence: 2000 }), { kind: 'CHANGED', refundablePence: 0 });
 });
 
 test('Square refusing the first send (a 4xx) refunds nothing and leaves the deposit refundable; no answer stays unconfirmed and counted', async (t) => {

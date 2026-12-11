@@ -6,7 +6,7 @@ import { verifySession } from '@/app/lib/session';
 import { BookingError } from '@/app/services/booking-errors';
 import { capturedDepositPence, findApplicableConsultationCredit } from '@/app/services/consultation-credit';
 import { quoteForNewBooking } from '@/app/services/pricing/quote-service';
-import { readCustomerTier, withTier } from '@/app/services/pricing/tier-quote';
+import { readCustomerTier, withTierFrom } from '@/app/services/pricing/tier-quote';
 import { isCustomerTier, type CustomerTier } from '@/app/lib/customer-tier';
 import { recordedPrice } from '@/app/services/pricing/recorded-price';
 import { resolveSalonDateTime, SALON_DATE_RE, SALON_TIME_RE } from '@/app/services/salon-time';
@@ -96,7 +96,7 @@ export async function previewConsultationCredit(input: {
     } else {
       const quoted = await quoteForNewBooking(prisma, serviceId, 'ADMIN');
       if (tier === undefined) tier = await readCustomerTier(prisma, userId);
-      treatmentPricePence = tier ? withTier(quoted.quote, tier, quoted.service).tier!.payablePence : quoted.quote.amountPence;
+      treatmentPricePence = tier ? (await withTierFrom(prisma, quoted.quote, tier, quoted.service)).tier!.payablePence : quoted.quote.amountPence;
     }
 
     const credit = await findApplicableConsultationCredit(prisma, {

@@ -39,8 +39,24 @@ export type BillInput = {
   /** The service name for the virtual BOOKED line. */
   bookedLabel: string;
   items: BillItemInput[];
-  /** Appointment.tierDiscountPercent. */
+  /**
+   * Appointment.tierDiscountPercent: 0, 10 or 20, taken off every positive
+   * non-ADJUSTMENT line (a VIP's discount also applies to lines staff add,
+   * owner decision 2026-12-10 round 3). 100 (or more) is a legacy close
+   * customer's free consultation: see LEGACY_FREE_BOOKED_LINE_PERCENT.
+   */
   tierDiscountPercent: number | null;
+  /**
+   * An NHS/student-priced booking only (appointment-bill-loader.ts reads it
+   * from Appointment.tierDiscountPence when the recorded quote is NHS): the
+   * BOOKED line's own tier discount, frozen at booking, in place of the
+   * percent. A tier customer pays the cheaper of the NHS price and the
+   * standard price less their tier discount (owner rule 2026-12-10, made true
+   * 2026-12-11), and that difference is not a percent of the NHS line. Never
+   * more than the booked line; the percent still applies to lines staff add.
+   * null / absent: the percent covers the booked line too.
+   */
+  bookedLineTierDiscountPence?: number | null;
   consultationCreditPence: number | null;
   /** Captured online deposit (0 if none, or only held). */
   depositCapturedPence: number;
@@ -74,6 +90,20 @@ export type Bill = {
   leftToPayPence: number;
 };
 
+/**
+ * A stored tierDiscountPercent of 100 means a close customer's consultation or
+ * patch test, priced free at booking from 2026-12-10 until the owner's
+ * correction of 2026-12-11 ("it is not free, it is just no booking fee"); new
+ * bookings store 0. Production bookings made in between keep it. Rule chosen
+ * for them: the 100 covers the BOOKED line only, the one the customer was
+ * quoted and emailed as free, and never a line staff add afterwards (a £120
+ * colour added to such a consultation is £120 due, not £0). Charging the
+ * consultation itself after telling the customer it was free would break the
+ * quote they accepted; staff who must charge it add an ADJUSTMENT line, which
+ * no tier discount ever touches.
+ */
+export const LEGACY_FREE_BOOKED_LINE_PERCENT = 100;
+
 /** Half a penny or more rounds up (the amounts here are never negative). */
 function percentOf(pence: number, percent: number): number {
   return Math.floor((pence * percent + 50) / 100);
@@ -85,7 +115,9 @@ function percentOf(pence: number, percent: number): number {
  * backfill); if that is null too, the bill is not known.
  *
  * - tier discount = percent of the positive non-ADJUSTMENT lines, half a penny up
- *   (a staff adjustment is already the price staff chose);
+ *   (a staff adjustment is already the price staff chose); a legacy 100 frees
+ *   the BOOKED line only (LEGACY_FREE_BOOKED_LINE_PERCENT); an NHS/student
+ *   booking's BOOKED line takes its frozen bookedLineTierDiscountPence instead;
  * - the consultation credit never takes the total below 0;
  * - deposit net = captured − refunded, at least 0;
  * - left to pay = due − deposit net − non-voided salon payments.
@@ -135,10 +167,17 @@ export function computeBill(input: BillInput): Bill {
   }
 
   const itemsTotalPence = lines.reduce((sum, line) => sum + line.pricePence, 0);
-  const discountable = lines
-    .filter((line) => line.kind !== 'ADJUSTMENT' && line.pricePence > 0)
-    .reduce((sum, line) => sum + line.pricePence, 0);
-  const tierDiscountPence = percentOf(discountable, input.tierDiscountPercent ?? 0);
+  const discountableLines = lines.filter((line) => line.kind !== 'ADJUSTMENT' && line.pricePence > 0);
+  const sumOf = (some: BillLine[]) => some.reduce((sum, line) => sum + line.pricePence, 0);
+  const percent = Math.max(0, input.tierDiscountPercent ?? 0);
+  const bookedPence = sumOf(discountableLines.filter((line) => line.kind === 'BOOKED'));
+  const otherPence = sumOf(discountableLines.filter((line) => line.kind !== 'BOOKED'));
+  const frozen = input.bookedLineTierDiscountPence;
+  const tierDiscountPence = percent >= LEGACY_FREE_BOOKED_LINE_PERCENT
+    ? bookedPence
+    : typeof frozen === 'number' && Number.isSafeInteger(frozen)
+      ? Math.min(Math.max(0, frozen), bookedPence) + percentOf(otherPence, percent)
+      : percentOf(bookedPence + otherPence, percent);
   const afterDiscount = Math.max(0, itemsTotalPence - tierDiscountPence);
   const creditPence = Math.min(Math.max(0, input.consultationCreditPence ?? 0), afterDiscount);
   const dueTotalPence = afterDiscount - creditPence;

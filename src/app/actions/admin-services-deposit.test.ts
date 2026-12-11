@@ -8,7 +8,7 @@ class Redirected extends Error {
   }
 }
 
-function fixture(storedPrice = '50.00') {
+function fixture(storedPrice = '50.00', offeringRows: Record<string, unknown>[] = []) {
   const updates: Record<string, unknown>[] = [];
   const creates: Record<string, unknown>[] = [];
   const tx = { service: { create: async ({ data }: { data: Record<string, unknown> }) => { creates.push(data); return { id: 'new-service' }; } } };
@@ -17,8 +17,9 @@ function fixture(storedPrice = '50.00') {
       service: {
         findUnique: async ({ where }: { where: { id: string } }) => (where.id === 'cut' ? { id: 'cut', price: storedPrice } : null),
         update: async ({ data }: { data: Record<string, unknown> }) => { updates.push(data); return { id: 'cut' }; },
+        findMany: async () => offeringRows,
       },
-      serviceOffering: { findUnique: async () => null },
+      serviceOffering: { findUnique: async () => (offeringRows.length > 0 ? { id: 'cut-offering' } : null) },
       $transaction: async (run: (client: unknown) => Promise<unknown>) => run(tx),
     },
     '@/app/lib/session': { verifySession: async () => ({ role: 'ADMIN', userId: 'admin1' }) },
@@ -90,4 +91,19 @@ test('a new service checks its deposit against the price typed with it', async (
     assert.equal(created.creates[0].depositOverridePence, stored, typed);
     assert.equal(created.creates[0].price, '40.00');
   }
+});
+
+test('an NHS/student price at or above its standard price saves, with a warning in the staff member\'s language (owner 2026-12-11)', async () => {
+  const rows = [
+    { id: 'cut', offeringId: 'cut-offering', hairLength: null, priceType: 'NHS', price: '40.00', isBookable: true },
+    { id: 'cut-std', offeringId: 'cut-offering', hairLength: null, priceType: 'STANDARD', price: '40.00', isBookable: true },
+  ];
+  const f = fixture('40.00', rows);
+  const state = await f.actions.updateService({ status: 'idle' }, serviceForm({ id: 'cut', offeringId: 'cut-offering', priceType: 'NHS' }));
+  assert.equal(state.status, 'success', 'never blocked');
+  assert.equal(f.updates.length, 1, 'saved');
+  assert.match(state.status === 'success' ? state.warning ?? '' : '', /NHS \/ student price \(£40\.00\) is not below the standard price \(£40\.00\)/);
+  // Below the standard price: no warning at all.
+  const fine = fixture('36.00', [{ ...rows[0], price: '36.00' }, rows[1]]);
+  assert.deepEqual(await fine.actions.updateService({ status: 'idle' }, serviceForm({ id: 'cut', offeringId: 'cut-offering', priceType: 'NHS' })), { status: 'success' });
 });

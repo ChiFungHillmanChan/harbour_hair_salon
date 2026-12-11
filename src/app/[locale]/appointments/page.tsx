@@ -11,7 +11,7 @@ import { recordedPrice } from '@/app/services/pricing/recorded-price';
 import { loadPublishedTranslations, overlay } from '@/app/services/content/translations';
 import { appointmentCalendarEvent } from '@/app/services/appointment-calendar';
 import { depositView, depositViewSelect } from '@/app/lib/deposit-display';
-import { billSelect } from '@/app/services/appointment-bill-loader';
+import { billSelect, loadBill } from '@/app/services/appointment-bill-loader';
 import { customerBillView } from '@/app/lib/customer-bill-view';
 import { Pagination } from '@/components/admin/Pagination';
 import { ClientMessages } from '@/i18n/ClientMessages';
@@ -99,6 +99,16 @@ export default async function AppointmentsPage({ searchParams }: { searchParams?
   // Published service names in this language (none needed, and no query, in English).
   const serviceNames = await loadPublishedTranslations(prisma, 'SERVICE', [...upcoming, ...past].map((a) => a.serviceId), locale);
 
+  // What is left to pay in the salon, exactly as Admin → Today has it: from
+  // computeBill, so the deposit counts net of any part refund whatever its
+  // state says (review 2026-12-11). Null when nothing can be worked out: a
+  // price never recorded, or a cancelled booking, which owes nothing.
+  const leftToPay = (a: (typeof upcomingRows)[number]): number | null => {
+    if (a.status === 'CANCELLED') return null;
+    // Rows read without bill lines (older fixtures, other loaders) count as none, as in customerBillView.
+    const bill = loadBill({ ...a, items: a.items ?? [] });
+    return bill.known ? bill.leftToPayPence : null;
+  };
   const serialize = (appts: typeof upcomingRows) =>
     appts.map(a => {
       const booked = recordedPrice(a);
@@ -126,6 +136,7 @@ export default async function AppointmentsPage({ searchParams }: { searchParams?
         tierDiscount: bookedTierDiscount(a),
         deposit: depositView(a.paymentAttempt),
         bill: customerBillView(a, { locale, bookedName: name }),
+        leftToPayPence: leftToPay(a),
         depositLocked: a.depositLockedAt != null,
         hasReview: Boolean(a.review),
         request: rescheduleRequestView(a, now),

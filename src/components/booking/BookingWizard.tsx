@@ -76,6 +76,13 @@ interface BookingWizardProps {
    * Omitted: the account may book (older callers).
    */
   account?: BookingAccount;
+  /**
+   * The signed-in account's id (null signed out). The price and deposit are
+   * quoted for whoever is signed in (their tier), and signing in at the confirm
+   * step keeps this same wizard mounted (router.refresh), so a new id quotes
+   * again rather than keep the guest's list price (review 2026-12-11).
+   */
+  customerId?: string | null;
   /** The choices /book read from its URL, already checked against the catalogue (wizard-url-state.ts). */
   initial?: WizardSelection | null;
 }
@@ -89,7 +96,7 @@ const isRoutingTarget = (service: ClientService) => service.isConsultation || se
 /** Can be picked in the wizard: bookable, or a consultation-routed service whose price is shown. */
 const isSelectable = (service: ClientService) => service.isBookable || service.requiresConsultation;
 
-export function BookingWizard({ services, offerings, categories, stylists, closedContact, payment = NO_PAYMENT, customerPhone = null, replyHours = PENDING_RESPONSE_HOURS_DEFAULT, account, initial = null }: BookingWizardProps) {
+export function BookingWizard({ services, offerings, categories, stylists, closedContact, payment = NO_PAYMENT, customerPhone = null, replyHours = PENDING_RESPONSE_HOURS_DEFAULT, account, customerId = null, initial = null }: BookingWizardProps) {
   const t = useT('booking');
   const tp = useT('pricing');
   const tc = useT('common');
@@ -210,7 +217,7 @@ export function BookingWizard({ services, offerings, categories, stylists, close
   // (again after a price change); submitBooking works it out once more and
   // refuses if it changed. No deposit due: the review step is exactly as before.
   const [quoteVersion, setQuoteVersion] = useState(0);
-  const [depositAnswer, setDepositAnswer] = useState<{ serviceId: string; preview: BookingQuotePreview } | null>(null);
+  const [depositAnswer, setDepositAnswer] = useState<{ serviceId: string; customerId: string | null; preview: BookingQuotePreview } | null>(null);
   const [depositCard, setDepositCard] = useState<DepositCard | null>(null);
   // The server could not take a card payment after all (PAYMENT_UNAVAILABLE).
   const [paymentRefused, setPaymentRefused] = useState(false);
@@ -352,22 +359,26 @@ export function BookingWizard({ services, offerings, categories, stylists, close
     };
   }, [selectedService, dayString, signedOut]);
 
-  // Read whenever the review step opens, and again after a price change
-  // (quoteVersion). While a new answer loads, the last one for the same
-  // service stays on screen, so Square's card field is not torn down and
-  // retyped; if it was out of date the server says so (QUOTE_CHANGED).
+  // Read whenever the review step opens, again after a price change
+  // (quoteVersion), and again for a different account (customerId: signing in
+  // here turns a guest's list price into the customer's tier price, and a close
+  // customer pays no deposit). While a new answer loads, the last one for the
+  // same service and account stays on screen, so Square's card field is not
+  // torn down and retyped; if it was out of date the server says so
+  // (QUOTE_CHANGED). Another account's answer is never shown.
   const quoteServiceId = step === 'CONFIRM' ? selectedServiceId : null;
   useEffect(() => {
     if (!quoteServiceId) return;
     let cancelled = false;
     previewBookingQuote(quoteServiceId).then(
-      (preview) => { if (!cancelled) setDepositAnswer({ serviceId: quoteServiceId, preview }); },
+      (preview) => { if (!cancelled) setDepositAnswer({ serviceId: quoteServiceId, customerId, preview }); },
       // Unknown is not "none": the server still says if a deposit is due (QUOTE_CHANGED).
-      () => { if (!cancelled) setDepositAnswer({ serviceId: quoteServiceId, preview: { ok: false } }); },
+      () => { if (!cancelled) setDepositAnswer({ serviceId: quoteServiceId, customerId, preview: { ok: false } }); },
     );
     return () => { cancelled = true; };
-  }, [quoteServiceId, quoteVersion]);
-  const depositPreview = depositAnswer && quoteServiceId && depositAnswer.serviceId === quoteServiceId ? depositAnswer.preview : null;
+  }, [quoteServiceId, quoteVersion, customerId]);
+  const depositPreview = depositAnswer && quoteServiceId && depositAnswer.serviceId === quoteServiceId && depositAnswer.customerId === customerId
+    ? depositAnswer.preview : null;
   const depositDue = depositPreview?.ok && depositPreview.depositPence > 0 ? depositPreview : null;
   // A deposit can only be paid with Square configured for this site.
   const cardPayable = Boolean(depositDue && payment.square && !paymentRefused);
@@ -479,7 +490,7 @@ export function BookingWizard({ services, offerings, categories, stylists, close
       } else if (result.code === 'QUOTE_CHANGED' && result.deposit) {
         // The deposit the customer must review now; confirming again
         // authorizes the card afresh for that amount.
-        setDepositAnswer({ serviceId: selectedService.id, preview: { ok: true, ...result.deposit } });
+        setDepositAnswer({ serviceId: selectedService.id, customerId, preview: { ok: true, ...result.deposit } });
         setBookingError(result.error);
       } else {
         setBookingError(stuck ? t('deposit.pendingGiveUp') : result.error || t('confirm.bookingFailed'));

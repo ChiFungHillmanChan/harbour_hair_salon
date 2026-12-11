@@ -10,7 +10,9 @@ import { todayBillInput, type TodayBillRow } from './today-bill-input';
 function row(overrides: Partial<TodayBillRow> = {}): TodayBillRow {
   return {
     priceAtBooking: '45.00' as unknown as TodayBillRow['priceAtBooking'],
+    quoteJson: null,
     tierDiscountPercent: null,
+    tierDiscountPence: null,
     consultationCreditPence: null,
     service: { name: 'Haircut' },
     items: [],
@@ -28,6 +30,7 @@ test('the booked price in pence, its service name, and no money paid', () => {
     bookedLabel: 'Haircut',
     items: [],
     tierDiscountPercent: null,
+    bookedLineTierDiscountPence: null,
     consultationCreditPence: null,
     depositCapturedPence: 0,
     depositRefundedPence: 0,
