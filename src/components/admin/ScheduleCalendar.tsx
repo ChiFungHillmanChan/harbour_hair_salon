@@ -624,6 +624,8 @@ export function ScheduleCalendar({
       customerName: appt.user.name ?? t('appointment.customerFallback'),
       ...(appt.user.tier ? { customerTier: appt.user.tier } : {}),
       ...(appt.tierDiscount ? { tierDiscount: appt.tierDiscount } : {}),
+      // Staff added bill lines: the dialog's bill section carries the discount then.
+      ...(appt.billPrice ? { billEdited: true } : {}),
       // Only what staff can use: a walk-in's or an erased customer's placeholder address is no email.
       ...(appt.user.phone?.trim() ? { customerPhone: appt.user.phone.trim() } : {}),
       ...(displayableEmail(appt.user.email) ? { customerEmail: displayableEmail(appt.user.email) } : {}),

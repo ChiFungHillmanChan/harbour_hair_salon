@@ -39,8 +39,9 @@ export const calendarAppointmentSelect = {
   consultationCreditFrom: { select: { date: true } },
   // Lines staff added to the bill (admin-appointment-items.ts): the board shows their total.
   items: { where: { removedAt: null }, select: billItemSelect, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
-  // The customer tier discount frozen on the booking (owner decisions 2026-12-10).
-  tierAtBooking: true, tierDiscountPence: true,
+  // The customer tier the booking was priced at (owner decisions 2026-12-10), and
+  // the percent computeBill takes off the bill's lines (tierDiscount below).
+  tierAtBooking: true, tierDiscountPercent: true, tierDiscountPence: true,
 } satisfies Prisma.AppointmentSelect;
 
 type CalendarRow = Prisma.AppointmentGetPayload<{ select: typeof calendarAppointmentSelect }>;
@@ -64,6 +65,17 @@ function billPrice(row: Pick<CalendarRow, 'priceAtBooking' | 'quoteJson' | 'serv
     : { known: true, amountPence: bill.itemsTotalPence, priceType: null, vatDisplay: null, priceNature: null };
 }
 
+/**
+ * The booking's tier discount as computeBill works it out (review 2026-12-11):
+ * on the booked price, or on the lines' total once staff added lines — never
+ * the amount frozen on the booked price beside a bigger bill. Null without a
+ * tier, a discount, or a known price.
+ */
+function billTierDiscount(row: Pick<CalendarRow, 'priceAtBooking' | 'tierAtBooking' | 'tierDiscountPercent' | 'service'> & { items?: CalendarRow['items'] }) {
+  const bill = loadBill({ priceAtBooking: row.priceAtBooking, tierDiscountPercent: row.tierDiscountPercent, consultationCreditPence: null, service: row.service, items: row.items ?? [] });
+  return bill.known ? bookedTierDiscount({ tierAtBooking: row.tierAtBooking, tierDiscountPence: bill.tierDiscountPence }) : null;
+}
+
 export function serializeCalendarAppointment(row: CalendarRow, includeContact = true) {
   return {
     id: row.id, date: row.date.toISOString(), status: row.status, stylistId: row.stylistId,
@@ -82,7 +94,7 @@ export function serializeCalendarAppointment(row: CalendarRow, includeContact = 
     consultationCredit: row.consultationCreditPence !== null && row.consultationCreditFrom
       ? { amountPence: row.consultationCreditPence, consultationDate: row.consultationCreditFrom.date.toISOString() }
       : null,
-    tierDiscount: bookedTierDiscount(row),
+    tierDiscount: billTierDiscount(row),
     // Contact details only where a booking opens (day and week): staff call or email the customer from the dialog.
     // The customer's tier today (TierBadge); what this booking was priced at is tierDiscount.
     user: { id: row.user.id, name: row.user.name, email: includeContact ? row.user.email : null, phone: includeContact ? row.user.phone : null, tier: row.user.customerTier },

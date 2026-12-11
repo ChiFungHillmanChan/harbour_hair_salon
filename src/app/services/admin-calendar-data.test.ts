@@ -339,10 +339,39 @@ test('a board appointment carries the customer\'s tier and the booking\'s frozen
     user: { id: 'u', name: 'Ada', email: 'ada@example.com', phone: null, customerTier: 'VIP1' },
     stylist: { name: 'Lox', calendarColor: null, googleColorId: null }, service: { name: 'Cut', duration: 60, calendarColor: null },
     paymentAttempt: null, consultationCreditPence: null, consultationCreditFrom: null,
-    tierAtBooking: 'VIP2', tierDiscountPence: 1000,
+    tierAtBooking: 'VIP2', tierDiscountPercent: 20, tierDiscountPence: 1000, items: [],
   };
   const serialized = serializeCalendarAppointment(row as never);
   assert.equal(serialized.user.tier, 'VIP1');
   assert.deepEqual(serialized.tierDiscount, { tier: 'VIP2', pence: 1000 });
   assert.equal(serializeCalendarAppointment({ ...row, tierAtBooking: null, tierDiscountPence: null } as never).tierDiscount, null);
+});
+
+// Review 2026-12-11 #4: once staff add lines the discount is computeBill's on
+// the larger total, not the one frozen on the booked price. The board and the
+// dialog read it from computeBill, so they never show £10 off a £95 bill.
+test('the booking\'s tier discount on the board is computeBill\'s, also after staff added lines', () => {
+  const { serializeCalendarAppointment, calendarAppointmentSelect } = loadServerModule<typeof import('./admin-calendar-data')>('src/app/services/admin-calendar-data.ts', {
+    '@/app/lib/prisma': { __esModule: true, default: {}, getDatabaseProvider: () => 'postgresql' },
+    '@/app/lib/session': { requireAdmin: async () => ({ userId: 'admin', role: 'ADMIN' }) },
+    './integration-readiness': { getTreatwellSyncCoverage: async () => ({ warning: null }) },
+  });
+  assert.equal(calendarAppointmentSelect.tierDiscountPercent, true, 'computeBill needs the percent');
+  const row = {
+    id: 'a', date: new Date('2026-12-12T10:00:00Z'), status: 'CONFIRMED', stylistId: 's', serviceId: 'v', updatedAt: new Date('2026-12-10T10:00:00Z'),
+    durationAtBooking: 90, priceAtBooking: 50, quoteJson: null, notes: null, rescheduleRequestedDate: null, rescheduleRequestedAt: null, arrivedAt: null, depositLockedAt: null,
+    user: { id: 'u', name: 'Ada', email: 'ada@example.com', phone: null, customerTier: 'VIP2' },
+    stylist: { name: 'Lox', calendarColor: null, googleColorId: null }, service: { name: 'Cut', duration: 60, calendarColor: null },
+    paymentAttempt: null, consultationCreditPence: null, consultationCreditFrom: null,
+    // Frozen at booking: 20% of £50.
+    tierAtBooking: 'VIP2', tierDiscountPercent: 20, tierDiscountPence: 1000,
+    items: [{ id: 'i1', kind: 'CUSTOM', label: 'Add colour', labelZh: null, pricePence: 4500, durationMin: 30, removedAt: null }],
+  };
+  const billed = serializeCalendarAppointment(row as never);
+  assert.deepEqual(billed.billPrice, { known: true, amountPence: 9500, priceType: null, vatDisplay: null, priceNature: null });
+  // 20% of £95, as the bill section (getAppointmentBillForAdmin) and Admin → Today say.
+  assert.deepEqual(billed.tierDiscount, { tier: 'VIP2', pence: 1900 });
+  assert.deepEqual(serializeCalendarAppointment({ ...row, items: [] } as never).tierDiscount, { tier: 'VIP2', pence: 1000 }, 'no lines: the booked price\'s discount');
+  assert.equal(serializeCalendarAppointment({ ...row, priceAtBooking: null, items: [] } as never).tierDiscount, null, 'an unknown price has no discount to show');
+  assert.equal(serializeCalendarAppointment({ ...row, tierAtBooking: 'NONE', tierDiscountPercent: 0 } as never).tierDiscount, null);
 });

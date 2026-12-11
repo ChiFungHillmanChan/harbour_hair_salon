@@ -4,6 +4,7 @@ import { loadServerModule } from '../../test/load-server-module';
 import { translator } from '../../i18n/messages';
 import type { Namespace } from '../../i18n/messages';
 import type { DialogService, DialogTarget } from './AppointmentDialog';
+import { TierDiscountLine } from '../appointments/TierDiscountLine';
 
 type Element = { type: unknown; props: Record<string, unknown> };
 
@@ -729,4 +730,18 @@ test('an opened booking shows the customer phone and email as call and email lin
   const bare = dialog(depositTarget('CONFIRMED', { state: 'PAID', amountPence: 2000 }), {}).render();
   assert.ok(!bare.some((node) => node.type === 'a' && /^(tel|mailto):/.test(String(node.props.href))), 'no contact links without contact details');
   assert.ok(bare.some((node) => node.type === 'p' && text(node) === 'No phone or email on file for this customer.'), 'the missing-contact note');
+});
+
+// Review 2026-12-11 #4: with bill lines the price panel shows the recorded
+// (booked) price, so a discount beside it would not add up; the bill section
+// below (AppointmentItemsEditor, from computeBill) shows the discount instead.
+test('the price panel shows the tier discount only while staff have not added bill lines', () => {
+  const target: DialogTarget = {
+    mode: 'edit', appointmentId: 'appt-1', dateStr: '2099-09-15', time: '10:00', stylistId: 's1', serviceId: 'blow-dry',
+    durationMin: 45, notes: '', customerName: 'Mei', status: 'CONFIRMED', updatedAt: '2099-09-01T00:00:00.000Z', price: { known: true, amountPence: 4000, priceType: null, vatDisplay: null, priceNature: null },
+    date: '2099-09-15T09:00:00.000Z', rescheduleRequestedDate: null, rescheduleRequestedAt: null, tierDiscount: { tier: 'VIP1', pence: 400 },
+  };
+  const line = (nodes: Element[]) => nodes.find((node) => node.type === TierDiscountLine);
+  assert.deepEqual(line(dialog(target, {}).render())?.props.discount, { tier: 'VIP1', pence: 400 });
+  assert.equal(line(dialog({ ...target, billEdited: true }, {}).render()), undefined);
 });
