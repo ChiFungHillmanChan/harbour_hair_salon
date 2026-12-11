@@ -131,6 +131,7 @@ test('open: a signed-out visitor gets the wizard as a guest, from the Data Cache
     const [wizard] = find(tree, Wizard);
     assert.ok(wizard, locale);
     assert.equal(wizard.props.account, null, 'signed out: the confirm step asks them to sign in');
+    assert.equal(wizard.props.customerId, null, 'quoted as a guest');
     assert.equal(wizard.props.customerPhone, undefined);
     assert.deepEqual((wizard.props.payment as { payer: unknown }).payer, { name: null, email: null });
     assert.deepEqual(guestCacheReads, [locale], 'catalogue, stylists and reviews come from one cached read');
@@ -159,6 +160,8 @@ test('a signed-in customer with an unconfirmed email gets the wizard, and confir
   assert.equal(wizard.props.customerPhone, '07700 900123');
   const verified = find(await loadPage({ enabled: true }).default({}), Wizard)[0];
   assert.deepEqual(verified.props.account, { email: 'customer@example.test', verified: true });
+  // Review 2026-12-11 #5: the same wizard stays mounted across the inline sign-in; the id makes it quote again.
+  assert.equal(verified.props.customerId, 'user-1');
   assert.deepEqual(guestCacheReads, [], 'a signed-in customer reads live data');
 });
 
