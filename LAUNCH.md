@@ -434,10 +434,10 @@ Square and payment records.
 
 ## 7. Client requests, December 2026 (released 2026-12-10, #105)
 
-Plan: `docs/superpowers/plans/2026-12-10-client-requests-plan.md`. Before this branch reaches `main`:
+Plan: `docs/superpowers/plans/2026-12-10-client-requests-plan.md`. Status of each step (checked 2026-12-11):
 
 1. Done 2026-12-10: `20261210120000_client_requests_2026_12` applied to the **preview** database by hand (`docs/square-payments-setup.md` §7); production applied it in its deploy build.
-2. R2 for treatment photos and videos: create the EU bucket, token and CORS, then set the four `R2_*` variables on Vercel Production (`docs/agents/environment.md`). Without them the customer record works but refuses uploads.
+2. **Still open (2026-12-11: no `R2_*` variable on Vercel).** R2 for treatment photos and videos: create the EU bucket, token and CORS, then set the four `R2_*` variables on Vercel Production (`docs/agents/environment.md`). Without them the customer record works but refuses uploads.
 3. Check the reply deadline in Admin → Settings (default 24 hours) and set each regular customer's tier on Admin → Customers (moved there from Admin → Users on 2026-12-10).
 4. The booking terms and privacy notice are dated 10 December 2026; they go live with the release.
 5. The stack stays on Vercel + Neon (owner decision 2026-12-10); the Cloudflare/AWS analysis is in the plan, §7.
@@ -453,7 +453,7 @@ Still open — the owner decides, nothing is changed without their OK:
 
 - [ ] **Neon → Launch and Resend → Pro.** Not now: on 2026-12-10, Neon was projected at 65 of 100 CU-h for December and Resend's busiest day was 5 of 100 emails. Check with `node --env-file=.env scripts/usage-check.mjs` **only when the developer asks for a usage / prod check** (no cron, by the developer's decision); it says UPGRADE when Neon heads past 85 CU-h in a month or Resend past 70 emails on a day (or 2,500 in a month). Neon over 100 suspends the database until the next month; Resend over 100 a day stops booking emails and sign-up codes.
 - [ ] **Admin sign-in:** one shared admin account, password only (no second factor; `lib/session.ts`). It can now refund deposits, see customer photos and allergy/patch-test notes, and change prices. Recommended: one account per person and a second factor (owner decision 2026-10-25 deferred the second admin).
-- [ ] **Backups:** Neon Free keeps about 6 hours of restore history (Launch: 7 days). The predeploy snapshot needs the `NEON_API_KEY` secret and `NEON_PROJECT_ID` variable in GitHub; a restore has never been rehearsed.
+- [ ] **Backups:** Neon Free keeps about 6 hours of restore history (Launch: 7 days). The predeploy snapshot is on (the `NEON_API_KEY` secret and `NEON_PROJECT_ID` variable are set since 2026-10-27; the #108 deploy on 2026-12-11 created `predeploy-20261211-001603-de7567d`), but a restore has never been rehearsed.
 - [ ] **Account ownership:** Vercel and Neon sit in the developer's team (with other projects); Square, Google and the domain are the salon's. The handover table in `readme/salon-visit-handover-cantonese.md` §10 is still blank: agree who owns what if the salon relies on the site alone.
 - [ ] **R2 bucket:** confirm in the Cloudflare dashboard that the public r2.dev URL is off and there is no custom domain (the code never uses one; only the dashboard can prove it).
 - [ ] **UK GDPR (the salon as controller):** patch-test/allergy notes are health data and photos are personal data; the ICO data protection fee must be paid and staff must record photo consent before uploading (the system enforces the latter).
