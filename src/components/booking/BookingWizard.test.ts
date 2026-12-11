@@ -729,3 +729,39 @@ test('the URL choices /book read are checked again against this browser\'s date 
   stale.render();
   assert.deepEqual((urlState.at(-1)?.selection as { step: string }).step, 'DATE', 'a day outside the strip drops back to the times');
 });
+
+// Review 2026-12-11 #5: /book renders the same wizard signed out and signed
+// in, so router.refresh() after the inline sign-in keeps its state, and the
+// guest's list-price quote stayed on screen. The page passes the signed-in
+// account's id; a new one quotes again and drops the old answer.
+test('signing in at the confirm step quotes again for the account: their tier price, and no card form for a close customer', async () => {
+  const signedIn = { account: { email: 'ada@example.test', verified: true }, customerPhone: '07700 900123', payment: { square: SQUARE, payer: { name: 'Ada Lovelace', email: 'ada@example.test' } } };
+  const vip = { ok: true, amountPence: 4000, tier: 'VIP1', tierDiscountPence: 400, payablePence: 3600, depositPence: 1800, remainderPence: 1800 };
+  const close = { ok: true, amountPence: 4000, tier: 'CLOSE', tierDiscountPence: 0, payablePence: 4000, depositPence: 0, remainderPence: 4000 };
+  for (const [quote, check] of [
+    [vip, (tree: unknown) => {
+      assert.deepEqual(byType(tree, TierPriceRows)!.props.preview, vip);
+      assert.equal(byType(tree, DepositRows)!.props.depositPence, 1800);
+    }],
+    [close, (tree: unknown) => {
+      assert.ok(byType(tree, TierNoDepositNotice));
+      assert.equal(byType(tree, DepositCardForm), undefined, 'no card form');
+      assert.equal(byType(tree, DepositTerms), undefined);
+      assert.equal(text(submitButton(tree)), 'Confirm Booking');
+    }],
+  ] as const) {
+    const options: { draft: Record<string, unknown>; props: Record<string, unknown>; preview: unknown } = { draft: CONFIRM, props: { ...GUEST, customerId: null }, preview: { ...DUE, tier: 'NONE', tierDiscountPence: 0, payablePence: 4000 } };
+    const wizard = mountWizard(options);
+    await wizard.settle();
+    assert.deepEqual(wizard.previews, ['service-1'], 'the guest is quoted the list price');
+    options.preview = quote;
+    wizard.setProps({ ...signedIn, customerId: 'user-1' });
+    const tree = await wizard.settle();
+    assert.deepEqual(wizard.previews, ['service-1', 'service-1'], 'quoted again for the account');
+    check(tree);
+    // Another account in the same tab (signed out, then in as someone else) is quoted again too.
+    wizard.setProps({ customerId: 'user-2' });
+    await wizard.settle();
+    assert.equal(wizard.previews.length, 3);
+  }
+});

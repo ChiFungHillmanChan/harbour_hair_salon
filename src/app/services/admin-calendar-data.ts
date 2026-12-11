@@ -17,7 +17,7 @@ import type { DiaryKind } from './google-diary-classify';
 import { DEFAULT_LOCALE, type Locale } from '@/i18n/config';
 import { loadPublishedTranslations, overlay } from './content/translations';
 import type { ContentFields } from './content/fields';
-import { replyDeadline } from '@/app/lib/pending-reply';
+import { DEPOSIT_MONEY_IN_FLIGHT, replyDeadline, requestLapsesAt } from '@/app/lib/pending-reply';
 import { ONLINE_REQUEST_ALERT_SUFFIX } from './request-lapse-notice';
 import { readPendingResponseHours } from './pending-reply-deadline';
 import { bookedTierDiscount } from '@/app/lib/booked-tier-discount';
@@ -39,8 +39,9 @@ export const calendarAppointmentSelect = {
   consultationCreditFrom: { select: { date: true } },
   // Lines staff added to the bill (admin-appointment-items.ts): the board shows their total.
   items: { where: { removedAt: null }, select: billItemSelect, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
-  // The customer tier discount frozen on the booking (owner decisions 2026-12-10).
-  tierAtBooking: true, tierDiscountPence: true,
+  // The customer tier the booking was priced at (owner decisions 2026-12-10), and
+  // the percent computeBill takes off the bill's lines (tierDiscount below).
+  tierAtBooking: true, tierDiscountPercent: true, tierDiscountPence: true,
 } satisfies Prisma.AppointmentSelect;
 
 type CalendarRow = Prisma.AppointmentGetPayload<{ select: typeof calendarAppointmentSelect }>;
@@ -65,6 +66,17 @@ function billPrice(row: Pick<CalendarRow, 'priceAtBooking' | 'quoteJson' | 'serv
     : { known: true, amountPence: bill.itemsTotalPence, priceType: null, vatDisplay: null, priceNature: null };
 }
 
+/**
+ * The booking's tier discount as computeBill works it out (review 2026-12-11):
+ * on the booked price, or on the lines' total once staff added lines — never
+ * the amount frozen on the booked price beside a bigger bill. Null without a
+ * tier, a discount, or a known price.
+ */
+function billTierDiscount(row: Pick<CalendarRow, 'priceAtBooking' | 'tierAtBooking' | 'tierDiscountPercent' | 'service'> & { items?: CalendarRow['items'] }) {
+  const bill = loadBill({ priceAtBooking: row.priceAtBooking, tierDiscountPercent: row.tierDiscountPercent, consultationCreditPence: null, service: row.service, items: row.items ?? [] });
+  return bill.known ? bookedTierDiscount({ tierAtBooking: row.tierAtBooking, tierDiscountPence: bill.tierDiscountPence }) : null;
+}
+
 export function serializeCalendarAppointment(row: CalendarRow, includeContact = true) {
   return {
     id: row.id, date: row.date.toISOString(), status: row.status, stylistId: row.stylistId,
@@ -83,7 +95,7 @@ export function serializeCalendarAppointment(row: CalendarRow, includeContact = 
     consultationCredit: row.consultationCreditPence !== null && row.consultationCreditFrom
       ? { amountPence: row.consultationCreditPence, consultationDate: row.consultationCreditFrom.date.toISOString() }
       : null,
-    tierDiscount: bookedTierDiscount(row),
+    tierDiscount: billTierDiscount(row),
     // Contact details only where a booking opens (day and week): staff call or email the customer from the dialog.
     // The customer's tier today (TierBadge); what this booking was priced at is tierDiscount.
     user: { id: row.user.id, name: row.user.name, email: includeContact ? row.user.email : null, phone: includeContact ? row.user.phone : null, tier: row.user.customerTier },
@@ -120,19 +132,33 @@ export type CalendarDialogService = ReturnType<typeof serializeDialogService>;
 
 const pendingSelect = {
   id: true, date: true, status: true, createdAt: true,
+  // The visit's length: a request whose start comes first lapses at its end.
+  durationAtBooking: true,
   // Its version-0 salon alert: a request the customer sent online, which has a reply deadline (2026-12-10).
   notifications: { where: { eventKey: { endsWith: ONLINE_REQUEST_ALERT_SUFFIX } }, select: { id: true }, take: 1 },
   user: { select: { name: true } },
   stylist: { select: { name: true } },
-  service: { select: { name: true } },
+  service: { select: { name: true, duration: true } },
   paymentAttempt: { select: depositViewSelect },
 } satisfies Prisma.AppointmentSelect;
 type PendingRow = Prisma.AppointmentGetPayload<{ select: typeof pendingSelect }>;
 
-function serializePending({ paymentAttempt, date, createdAt, notifications, ...row }: PendingRow, replyHours: number | null) {
-  // When staff must answer by; null for a staff pencil-in (never lapses early) or an unreadable setting.
-  const replyBy = replyHours !== null && notifications.length > 0 ? replyDeadline({ createdAt, date }, replyHours).toISOString() : null;
-  return { ...row, date: date.toISOString(), deposit: depositView(paymentAttempt), replyBy };
+const MONEY_IN_FLIGHT: readonly string[] = DEPOSIT_MONEY_IN_FLIGHT;
+
+function serializePending({ paymentAttempt, date, createdAt, notifications, durationAtBooking, service: { duration, ...service }, ...row }: PendingRow, replyHours: number | null) {
+  // Both null for a staff pencil-in (never lapses early) or an unreadable setting.
+  const online = replyHours !== null && notifications.length > 0;
+  const depositTaken = paymentAttempt != null && MONEY_IN_FLIGHT.includes(paymentAttempt.status);
+  // When staff must answer by: the reply deadline, or the start when that comes
+  // first or no reply window applies (a deposit taken). From the start a
+  // request can no longer be confirmed.
+  const replyBy = !online ? null : depositTaken ? date.toISOString() : replyDeadline({ createdAt, date }, replyHours).toISOString();
+  // When it really lapses (review 2026-12-11): the lapse step's own rules, so
+  // a request whose start comes first names the end of its visit, never the start.
+  const lapsesAt = online
+    ? requestLapsesAt({ createdAt, date, durationMinutes: durationAtBooking ?? duration, depositTaken }, replyHours).toISOString()
+    : null;
+  return { ...row, service, date: date.toISOString(), deposit: depositView(paymentAttempt), replyBy, lapsesAt };
 }
 export type PendingAppointment = ReturnType<typeof serializePending>;
 

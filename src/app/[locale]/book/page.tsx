@@ -213,6 +213,7 @@ export default async function BookPage(props: { searchParams?: Promise<Record<st
         stylists={stylists}
         closedContact={contact}
         account={null}
+        customerId={null}
         replyHours={(await getSiteSettings()).pendingResponseHours}
         initial={initialSelection(query, catalog, stylists)}
         payment={{ square: publicSquareConfig(), payer: { name: null, email: null } }}
@@ -258,6 +259,8 @@ export default async function BookPage(props: { searchParams?: Promise<Record<st
       closedContact={contact}
       customerPhone={account.phone}
       account={{ email: account.email, verified: hasVerifiedEmail(account) }}
+      // Signing in at the confirm step keeps the wizard mounted: a new account quotes again.
+      customerId={session.userId}
       replyHours={(await getSiteSettings()).pendingResponseHours}
       initial={initialSelection(query, catalog, stylists)}
       // Card deposits: only Square's public values, read now (never at

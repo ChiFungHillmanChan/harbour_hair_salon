@@ -73,9 +73,11 @@ export type DialogTarget =
       durationMin: number;
       notes: string;
       customerName: string;
-      /** The customer's tier today (TierBadge), and the discount frozen on this booking. */
+      /** The customer's tier today (TierBadge), and this booking's tier discount (computeBill's, admin-calendar-data.ts). */
       customerTier?: string | null;
       tierDiscount?: BookedTierDiscount | null;
+      /** Staff added bill lines: the bill section shows the discount on their total, so the price panel does not. */
+      billEdited?: boolean;
       /** The customer's phone and email as staff can use them (no walk-in or erased placeholder), when known. */
       customerPhone?: string | null;
       customerEmail?: string | null;
@@ -678,7 +680,8 @@ export function AppointmentDialog({
               <p className="text-sm font-semibold text-zinc-900 tabular-nums">{priceText.amount}</p>
               {priceText.notes.length > 0 && <p className="text-[11px] leading-snug text-zinc-500">{priceText.notes.join(' · ')}</p>}
               {priceHelp && <p className="mt-1 text-xs text-zinc-500">{priceHelp}</p>}
-              {!pricing && target.mode === 'edit' && <TierDiscountLine discount={target.tierDiscount} t={tt} formatPrice={formatPrice} />}
+              {/* Beside the recorded price only while the bill is as booked: with lines it would not add up (review 2026-12-11). */}
+              {!pricing && target.mode === 'edit' && !target.billEdited && <TierDiscountLine discount={target.tierDiscount} t={tt} formatPrice={formatPrice} />}
             </div>
           )}
 

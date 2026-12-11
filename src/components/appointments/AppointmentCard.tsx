@@ -45,6 +45,11 @@ type SerializedAppointment = {
   price: BookedPrice;
   /** The consultation credit recorded on the booking (pence), taken off what is paid in the salon; null: none. */
   consultationCreditPence?: number | null;
+  /**
+   * What is left to pay from computeBill (negative = overpaid), the number
+   * Admin → Today shows; null when the price is unknown or the booking cancelled.
+   */
+  leftToPayPence?: number | null;
   /** The bill once the salon changed it (lib/customer-bill-view.ts); absent or null: as booked. */
   bill?: CustomerBillView | null;
   /** The card deposit's state (lib/deposit-display.ts); absent or null: none. */
@@ -136,10 +141,14 @@ export function AppointmentCard({ appointment, isUpcoming, bookingEnabled }: App
     ? appointment.consultationCreditPence : null;
   // The tier discount frozen on the booking (owner decisions 2026-12-10).
   const tierOff = tierDiscountPence(appointment.tierDiscount);
-  // What is left to pay in the salon once a taken deposit, the credit and any tier discount are off — never below £0.
-  // A bill the salon changed says it below, line by line.
-  const toPayInSalon = (credit !== null || tierOff > 0) && price.known && isUpcoming && !appointment.bill && ['CONFIRMED', 'PENDING'].includes(appointment.status)
-    ? Math.max(0, price.amountPence - tierOff - (deposit?.state === 'PAID' ? deposit.amountPence : 0) - (credit ?? 0))
+  // What is left to pay in the salon once the deposit (net of any refund), the
+  // credit and any tier discount are off — never below £0. computeBill works it
+  // out on the server (`leftToPayPence`): adding it up here again missed a
+  // part-refunded deposit (review 2026-12-11). A bill the salon changed says it
+  // below, line by line.
+  const leftToPayPence = appointment.leftToPayPence ?? null;
+  const toPayInSalon = (credit !== null || tierOff > 0) && price.known && leftToPayPence !== null && isUpcoming && !appointment.bill && ['CONFIRMED', 'PENDING'].includes(appointment.status)
+    ? Math.max(0, leftToPayPence)
     : null;
   // …with the price's own fine print when that amount is not exact, as the emails say it.
   const toPayNotes = price.known

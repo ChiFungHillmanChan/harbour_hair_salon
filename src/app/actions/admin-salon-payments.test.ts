@@ -13,9 +13,14 @@ after(() => mock.timers.reset());
 
 type Row = Record<string, unknown>;
 
-function fixture(options: { role?: string; status?: string | null; payment?: Row | null; afterRead?: (state: { payments: Row[] }) => void } = {}) {
+function fixture(options: { role?: string; status?: string | null; payment?: Row | null; afterRead?: (state: { payments: Row[] }) => void; bill?: Row } = {}) {
   const state = {
-    appointment: options.status === null ? null : { id: 'appt-1', status: options.status ?? 'CONFIRMED' },
+    // The bill's columns (appointment-bill-loader.ts billSelect). By default the
+    // price was never recorded, so there is nothing to check an amount against.
+    appointment: options.status === null ? null : {
+      id: 'appt-1', status: options.status ?? 'CONFIRMED', priceAtBooking: null, tierDiscountPercent: null, consultationCreditPence: null,
+      service: { name: 'Haircut' }, items: [], paymentAttempt: null, ...options.bill,
+    },
     payments: (options.payment === null ? [] : [{
       id: 'pay-1', appointmentId: 'appt-1', amountPence: 2500, method: 'CASH', note: null,
       voidedAt: null, voidedById: null, voidReason: null, ...(options.payment ?? {}),
@@ -30,7 +35,10 @@ function fixture(options: { role?: string; status?: string | null; payment?: Row
       findUnique: async ({ where }: { where: { id: string } }) => {
         counts.reads++;
         assert.equal(inTransaction, true, 'read inside the transaction');
-        return state.appointment && state.appointment.id === where.id ? { status: state.appointment.status } : null;
+        if (!state.appointment || state.appointment.id !== where.id) return null;
+        // The salon payments as committed so far (a colleague's included).
+        const payments = state.payments.filter((payment) => payment.appointmentId === where.id).map(({ amountPence, voidedAt }) => ({ amountPence, voidedAt }));
+        return { ...state.appointment, payments };
       },
     },
     appointmentPayment: {
@@ -226,4 +234,57 @@ test('an unexpected database failure is reported plainly and writes nothing', as
     logged.mock.restore();
   }
   assert.deepEqual(f.state.payments, []);
+});
+
+// Review 2026-12-11 #6: two staff could each record £45 cash for a £45 bill
+// and the booking showed overpaid. The server works out what is left to pay
+// (computeBill) in the transaction that inserts, refuses more, and refuses a
+// tab that showed a different amount left. Tips are not a feature: nothing in
+// Admin → Today records one.
+const BILL_45 = { priceAtBooking: '45.00' };
+test('an amount above what is left to pay is refused; up to it is recorded', async () => {
+  const over = fixture({ payment: null, bill: BILL_45 });
+  assert.deepEqual(await over.actions.recordSalonPayment({ ...VALID, amountPence: 4501 }),
+    { success: false, error: text('errors.OVER_LEFT_TO_PAY', { amount: '£45.00' }) });
+  assert.deepEqual(over.state.payments, []);
+  assert.deepEqual(over.audits, []);
+  // Exactly what is left, in two parts.
+  const parts = fixture({ payment: null, bill: BILL_45 });
+  assert.deepEqual(await parts.actions.recordSalonPayment({ ...VALID, amountPence: 2000, expectedLeftToPayPence: 4500 }), { success: true });
+  assert.deepEqual(await parts.actions.recordSalonPayment({ ...VALID, amountPence: 2500, expectedLeftToPayPence: 2500 }), { success: true });
+  assert.deepEqual(await parts.actions.recordSalonPayment({ ...VALID, amountPence: 1 }), error('errors.NOTHING_LEFT_TO_PAY'));
+  assert.equal(parts.state.payments.length, 2);
+  // A voided payment no longer counts.
+  const voided = fixture({ payment: { amountPence: 4500, voidedAt: new Date('2026-12-10T11:00:00Z') }, bill: BILL_45 });
+  assert.deepEqual(await voided.actions.recordSalonPayment({ ...VALID, amountPence: 4500 }), { success: true });
+});
+
+test('left to pay is computeBill\'s: the tier discount, the credit and the deposit net of refunds come off', async () => {
+  // £100 − £10 VIP 1 − £5 credit − (£20 − £5 refunded) deposit = £70.
+  const bill = {
+    priceAtBooking: '100.00', tierDiscountPercent: 10, consultationCreditPence: 500,
+    paymentAttempt: { status: 'CAPTURED', amountPence: 2000, refunds: [{ status: 'COMPLETED', amountPence: 500 }] },
+  };
+  const f = fixture({ payment: null, bill });
+  assert.deepEqual(await f.actions.recordSalonPayment({ ...VALID, amountPence: 7001 }), { success: false, error: text('errors.OVER_LEFT_TO_PAY', { amount: '£70.00' }) });
+  assert.deepEqual(await f.actions.recordSalonPayment({ ...VALID, amountPence: 7000, expectedLeftToPayPence: 7000 }), { success: true });
+});
+
+test('a tab that showed a different amount left to pay is refused, nothing recorded', async () => {
+  // A colleague recorded £20 after this tab loaded £45 left.
+  const f = fixture({ payment: { amountPence: 2000 }, bill: BILL_45 });
+  assert.deepEqual(await f.actions.recordSalonPayment({ ...VALID, amountPence: 2000, expectedLeftToPayPence: 4500 }), error('errors.LEFT_TO_PAY_CHANGED'));
+  assert.equal(f.state.payments.length, 1);
+  assert.deepEqual(f.audits, []);
+  // A nonsense expectation is a bad request, refused before any read.
+  for (const expectedLeftToPayPence of [1.5, Number.NaN, '4500']) {
+    const bad = fixture({ payment: null, bill: BILL_45 });
+    assert.deepEqual(await bad.actions.recordSalonPayment({ ...VALID, expectedLeftToPayPence } as never), error('errors.LEFT_TO_PAY_CHANGED'));
+    assert.equal(bad.counts.reads, 0);
+  }
+});
+
+test('a booking whose price was never recorded has no left to pay to check: any amount within the cap is recorded', async () => {
+  const f = fixture({ payment: { amountPence: 9000 } });
+  assert.deepEqual(await f.actions.recordSalonPayment({ ...VALID, amountPence: 4500, expectedLeftToPayPence: null }), { success: true });
 });

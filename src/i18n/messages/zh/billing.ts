@@ -146,6 +146,9 @@ const billing: Localized<Messages['billing']> = {
     PAYMENT_NOT_FOUND: '此收款紀錄已不存在，請重新整理頁面。',
     ALREADY_VOIDED: '此收款已作廢。',
     FAILED: '未能儲存，請再試一次。',
+    NOTHING_LEFT_TO_PAY: '此預約已沒有未付金額。',
+    OVER_LEFT_TO_PAY: '此預約只餘 {amount} 未付，最多只可記錄此金額。',
+    LEFT_TO_PAY_CHANGED: '未付金額已有變動（另一筆收款或帳單更改），請重新整理頁面再核對。',
   },
   stats: {
     title: '概覽',

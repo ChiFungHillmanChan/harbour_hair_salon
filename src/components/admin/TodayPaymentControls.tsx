@@ -23,8 +23,10 @@ const PRIMARY = 'rounded bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white 
 /**
  * One booking's salon payments on Admin → Today: the list (void ones struck
  * through, with the reason), "Take payment" prefilled with what is left to
- * pay, "Void" with a required reason, and "Mark completed" once nothing is
- * left to pay. The server re-checks everything (actions/admin-salon-payments.ts).
+ * pay (offered only while something is), "Void" with a required reason, and
+ * "Mark completed" once nothing is left to pay. The server re-checks
+ * everything (actions/admin-salon-payments.ts), refusing more than is left or
+ * a tab whose left-to-pay is out of date.
  */
 export function TodayPaymentControls({ appointmentId, status, leftToPayPence, payments }: Props) {
   const t = useT('billing');
@@ -77,7 +79,8 @@ export function TodayPaymentControls({ appointmentId, status, leftToPayPence, pa
     }
     return run(async () => {
       const { recordSalonPayment } = await import('@/app/actions/admin-salon-payments');
-      return recordSalonPayment({ appointmentId, amountPence, method, note: note.trim() || undefined });
+      // What this tab showed as left: the server refuses it once that changed (another payment, a bill edit).
+      return recordSalonPayment({ appointmentId, amountPence, method, note: note.trim() || undefined, expectedLeftToPayPence: leftToPayPence });
     });
   };
 
@@ -100,6 +103,8 @@ export function TodayPaymentControls({ appointmentId, status, leftToPayPence, pa
   const methodLabel = (code: string) =>
     (SALON_PAYMENT_METHODS as readonly string[]).includes(code) ? t(`method.${code as (typeof SALON_PAYMENT_METHODS)[number]}`) : code;
   const canComplete = status === 'CONFIRMED' && leftToPayPence !== null && leftToPayPence <= 0;
+  // The server takes no more than is left to pay (review 2026-12-11), so a settled bill offers no payment.
+  const canTake = leftToPayPence === null || leftToPayPence > 0;
 
   return (
     <div className="space-y-2 text-xs">
@@ -167,7 +172,7 @@ export function TodayPaymentControls({ appointmentId, status, leftToPayPence, pa
         </div>
       ) : (
         <div className="flex flex-wrap gap-2">
-          <button type="button" className={canComplete ? BUTTON : PRIMARY} disabled={busy} onClick={openTake}>{t('payment.take')}</button>
+          {canTake && <button type="button" className={PRIMARY} disabled={busy} onClick={openTake}>{t('payment.take')}</button>}
           {canComplete && (
             <button type="button" className={PRIMARY} disabled={busy} onClick={complete}>
               {busy ? t('payment.completing') : t('payment.markCompleted')}
