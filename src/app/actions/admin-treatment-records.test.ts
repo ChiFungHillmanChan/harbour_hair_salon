@@ -14,7 +14,7 @@ const t = translator('en-GB', 'customerRecords');
 const refusal = (code: string) => ({ success: false, error: t.dynamic(`errors.${code}`) });
 type Row = Record<string, unknown> & { id: string };
 
-function fixture(options: { role?: string; storage?: 'none' | 'ok' | 'failing' } = {}) {
+function fixture(options: { role?: string; storage?: 'none' | 'ok' | 'failing'; onRemove?: (media: Row[]) => void } = {}) {
   const users: Row[] = [
     { id: 'amy', role: 'USER', email: 'amy@example.test', mediaConsentAt: null, customerNotes: null },
     { id: 'ben', role: 'USER', email: 'ben@example.test', mediaConsentAt: null, customerNotes: null },
@@ -40,7 +40,7 @@ function fixture(options: { role?: string; storage?: 'none' | 'ok' | 'failing' }
       findUnique: async ({ where }: { where: { id: string } }) => {
         reads++;
         const row = records.find((item) => item.id === where.id);
-        return row ? { ...row, media: media.filter((item) => item.recordId === row.id).map(({ storageKey }) => ({ storageKey })) } : null;
+        return row ? { ...row, media: media.filter((item) => item.recordId === row.id).map(({ storageKey, status, deletedAt, createdAt }) => ({ storageKey, status, deletedAt, createdAt })) } : null;
       },
       create: async ({ data }: { data: Row }) => { const row = { ...data, id: `rec-${records.length + 1}` }; records.push(row); return { id: row.id }; },
       update: async ({ where, data }: { where: { id: string }; data: Row }) => { Object.assign(records.find((row) => row.id === where.id)!, data); return {}; },
@@ -51,11 +51,18 @@ function fixture(options: { role?: string; storage?: 'none' | 'ok' | 'failing' }
         return {};
       },
     },
+    treatmentMedia: {
+      findMany: async ({ where }: { where: { recordId: string } }) => media.filter((row) => row.recordId === where.recordId).map(({ storageKey }) => ({ storageKey })),
+    },
     $transaction: async (fn: (tx: unknown) => unknown) => fn(db),
   };
   const storage: MediaStorage = {
     driver: 'r2', presignPut: () => ({ url: '', headers: {} }), presignGet: () => '', head: async () => null,
-    remove: async (key) => { order.push(`storage.remove:${key}`); if (options.storage === 'failing') throw new Error('down'); },
+    remove: async (key) => {
+      order.push(`storage.remove:${key}`);
+      if (options.storage === 'failing') throw new Error('down');
+      options.onRemove?.(media);
+    },
   };
   const actions = loadServerModule<typeof import('./admin-treatment-records')>('src/app/actions/admin-treatment-records.ts', {
     '@/app/lib/prisma': { __esModule: true, default: db },
@@ -169,4 +176,24 @@ test('the booking dialog summary is the customer’s id and last visit, as plain
     found: true, customerId: 'amy', last: { date: '2026-11-16T12:00:00.000Z', stylistName: 'Ivan', serviceName: 'Haircut', photos: 3 },
   });
   assert.deepEqual(await world.actions.getAppointmentRecordSummary('appt-erased'), { found: false });
+});
+
+test('a record with an upload still in flight is not deleted; nor is one that gains a photo while its files are deleted', async () => {
+  const world = fixture();
+  await world.actions.createTreatmentRecord('amy', input);
+  world.media.push({ id: 'm1', recordId: 'rec-1', storageKey: 'customers/amy/rec-1/a.jpg', status: 'PENDING', deletedAt: null, createdAt: new Date() });
+  assert.deepEqual(await world.actions.deleteTreatmentRecord('rec-1'), refusal('UPLOAD_IN_PROGRESS'));
+  assert.deepEqual([world.order, world.records.length], [[], 1], 'no file deleted, the record stays');
+
+  let added = false;
+  const racing = fixture({ onRemove: (media) => {
+    if (added) return;
+    added = true;
+    media.push({ id: 'late', recordId: 'rec-1', storageKey: 'customers/amy/rec-1/late.jpg' });
+  } });
+  await racing.actions.createTreatmentRecord('amy', input);
+  racing.media.push({ id: 'm1', recordId: 'rec-1', storageKey: 'customers/amy/rec-1/a.jpg' });
+  assert.deepEqual(await racing.actions.deleteTreatmentRecord('rec-1'), refusal('UPLOAD_IN_PROGRESS'));
+  assert.equal(racing.records.length, 1, 'its row stays, so a retry deletes the late file');
+  assert.ok(racing.media.some((row) => row.id === 'late'));
 });

@@ -14,7 +14,7 @@ import { decideRegistration } from '@/app/lib/register-gate';
 import { appendAuditEvent } from '@/app/lib/audit';
 import { after } from 'next/server';
 import { sendEmailVerification } from '@/app/services/email-service';
-import { issueEmailVerificationCode } from '@/app/services/email-verification-code';
+import { issueEmailVerificationCode, withdrawEmailVerificationCode } from '@/app/services/email-verification-code';
 import { getActionT } from '@/i18n/request';
 
 function getClientIp(headersList: Headers): string {
@@ -191,7 +191,8 @@ export async function register(prevState: unknown, formData: FormData) {
   after(async () => {
     let code: string | undefined;
     try {
-      code = await issueEmailVerificationCode(prisma, user);
+      // Null only past the daily code budget: the link alone still works.
+      code = (await issueEmailVerificationCode(prisma, user)) ?? undefined;
     } catch (error) {
       // The link alone still confirms the address; the panel can send a code.
       console.error('Verification code failed:', error);
@@ -200,6 +201,8 @@ export async function register(prevState: unknown, formData: FormData) {
       await sendEmailVerification(user, t.locale, { code, returnPath: redirectTo });
     } catch (error) {
       console.error('Verification email failed:', error);
+      // Nobody received the code, so nobody may guess it (security review 2026-12-10).
+      if (code) await withdrawEmailVerificationCode(prisma, user).catch((withdrawError) => console.error('Verification code withdrawal failed:', withdrawError));
     }
   });
   if (isInline(formData)) return { ok: true, redirectTo, stay: true } satisfies InlineAuthSuccess;

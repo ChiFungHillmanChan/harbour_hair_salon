@@ -24,6 +24,17 @@ export const MAX_VIDEO_SECONDS = 60;
 export const PHOTO_MAX_EDGE_PX = 1600;
 /** Upload and view links stop working after 5 minutes. */
 export const MEDIA_URL_TTL_SECONDS = 5 * 60;
+/**
+ * A PENDING upload whose signed PUT link may still be used (its 5 minutes,
+ * plus a minute for clocks). Its file can land after anything that deletes
+ * it, and once the row is gone nothing could find that file again, so no
+ * deletion runs while one is in flight (security review 2026-12-10).
+ */
+export const UPLOAD_IN_FLIGHT_MS = (MEDIA_URL_TTL_SECONDS + 60) * 1000;
+
+export function isUploadInFlight(row: { status: string; deletedAt: Date | null; createdAt: Date }, now = new Date()): boolean {
+  return row.status === 'PENDING' && !row.deletedAt && now.getTime() - row.createdAt.getTime() < UPLOAD_IN_FLIGHT_MS;
+}
 
 export type MediaTypeCheck = { ok: true; kind: MediaKind; ext: string } | { ok: false; reason: 'WRONG_TYPE' | 'TOO_LARGE' | 'EMPTY' };
 

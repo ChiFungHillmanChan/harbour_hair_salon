@@ -135,6 +135,7 @@ Each rule has its full story in the linked file.
 - **Reply deadline.** An online request staff have not answered within `SiteSettings.pendingResponseHours` (default 24) lapses and its hold is released, from the notifications cron and housekeeping (no new cron). It still also lapses at the end of the visit, never at its start.
 - **Website prices are the salon's own.** `apply-price-catalog.ts` and the seed never overwrite prices without `--force-prices` / `FORCE_PRICES=1` (`docs/pricing/2026-12-10-website-prices-independent.md`).
 - **Treatment media** live in a private EU R2 bucket, admin only, with the customer's recorded consent, deleted 24 months after the last visit or on erasure (files first). → `environment.md` (`R2_*`)
+- **Usage check only on request (developer decision 2026-12-10).** When the developer asks for a usage or prod check, run `node --env-file=.env scripts/usage-check.mjs` (read-only: Neon CU-h and egress, Resend emails a day and a month) and tell them plainly if any line says UPGRADE (Neon heading past 85 of 100 CU-h, which would suspend the database; Resend past 70 emails a day or 2,500 a month). Never schedule it, never upgrade a plan yourself, and do not raise it unasked. Open items from the 2026-12-10 security review: `LAUNCH.md` §8.
 - **Prefer reversible changes.** The owner wants things disabled or hidden, not deleted, unless they explicitly ask.
 
 ## 8. Coding conventions

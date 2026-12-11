@@ -7,7 +7,7 @@ import { verifySession } from '@/app/lib/session';
 import { appendAuditEvent } from '@/app/lib/audit';
 import { isErasedEmail } from '@/app/lib/customer-erasure';
 import { getMediaStorage } from '@/app/lib/media-storage';
-import { checkMedia, MAX_VIDEO_SECONDS, MEDIA_TYPES } from '@/app/lib/media-limits';
+import { checkMedia, isUploadInFlight, MAX_VIDEO_SECONDS, MEDIA_TYPES } from '@/app/lib/media-limits';
 import { getActionT } from '@/i18n/request';
 
 // Treatment photos and videos on a customer's record (plan §4, owner decision
@@ -20,7 +20,7 @@ import { getActionT } from '@/i18n/request';
 
 type ErrorCode =
   | 'UNAUTHORIZED' | 'INVALID' | 'NOT_FOUND' | 'CONSENT_REQUIRED' | 'STORAGE_NOT_CONFIGURED'
-  | 'WRONG_TYPE' | 'TOO_LARGE' | 'EMPTY' | 'TOO_LONG' | 'NOT_UPLOADED' | 'DELETE_FAILED' | 'FAILED';
+  | 'WRONG_TYPE' | 'TOO_LARGE' | 'EMPTY' | 'TOO_LONG' | 'NOT_UPLOADED' | 'DELETE_FAILED' | 'UPLOAD_IN_PROGRESS' | 'FAILED';
 
 export type StartUploadResult =
   | { success: true; mediaId: string; uploadUrl: string; headers: Record<string, string> }
@@ -100,7 +100,13 @@ export async function confirmMediaUpload(mediaId: string): Promise<MediaActionRe
       where: { id: mediaId },
       select: { id: true, status: true, deletedAt: true, storageKey: true, mimeType: true, kind: true, recordId: true, record: recordOwner },
     });
-    if (!media || media.deletedAt || media.record.user.role !== 'USER' || isErasedEmail(media.record.user.email)) return refuse('NOT_FOUND');
+    if (!media) return refuse('NOT_FOUND');
+    if (media.deletedAt || media.record.user.role !== 'USER' || isErasedEmail(media.record.user.email)) {
+      // Deleted (or its customer erased) while the browser was still
+      // uploading: what just arrived must not stay where no row leads to it.
+      await storage.remove(media.storageKey).catch(() => console.error('Removing a late upload failed'));
+      return refuse('NOT_FOUND');
+    }
     if (media.status === 'READY') return { success: true };
     const stored = await storage.head(media.storageKey);
     if (!stored) return refuse('NOT_UPLOADED');
@@ -135,8 +141,10 @@ export async function deleteTreatmentMedia(mediaId: string): Promise<MediaAction
   if (!actor) return refuse('UNAUTHORIZED');
   if (typeof mediaId !== 'string' || !mediaId) return refuse('INVALID');
   try {
-    const media = await prisma.treatmentMedia.findUnique({ where: { id: mediaId }, select: { storageKey: true, deletedAt: true, kind: true, recordId: true, record: { select: { userId: true } } } });
+    const media = await prisma.treatmentMedia.findUnique({ where: { id: mediaId }, select: { storageKey: true, status: true, deletedAt: true, createdAt: true, kind: true, recordId: true, record: { select: { userId: true } } } });
     if (!media || media.deletedAt) return refuse('NOT_FOUND');
+    // Its upload link still works: deleting now could leave the file behind.
+    if (isUploadInFlight(media)) return refuse('UPLOAD_IN_PROGRESS');
     const storage = getMediaStorage();
     if (!storage) return refuse('STORAGE_NOT_CONFIGURED');
     try {

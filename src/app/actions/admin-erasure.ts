@@ -82,6 +82,7 @@ export async function eraseCustomerData(userId: string, confirmation: string): P
     const purge = await purgeCustomerMediaObjects(userId);
     if (!purge.ok) {
       const tm = await getActionT('customerRecords');
+      if (purge.reason === 'UPLOAD_IN_PROGRESS') return { success: false, error: tm('erasure.uploadInProgress') };
       return { success: false, error: purge.reason === 'STORAGE_NOT_CONFIGURED' ? tm('erasure.storageMissing') : tm('erasure.mediaFailed', { failed: purge.failed, total: purge.total }) };
     }
     purgedKeys = new Set(purge.keys);
