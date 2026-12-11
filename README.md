@@ -129,7 +129,7 @@ Save a separate completed copy. Never put passwords, API keys, private calendar 
 
 ## Development and verification
 
-Use Node.js 24 LTS (`nvm use`) and pnpm 10.33.0. CI reads `.nvmrc`, and `packageManager` pins the pnpm version. Install with `pnpm install --frozen-lockfile`. Database, test and deploy commands are in [CLAUDE.md](CLAUDE.md#commands).
+Use Node.js 24 LTS (`nvm use`) and pnpm 10.34.10. CI reads `.nvmrc`, and `packageManager` pins the pnpm version. Install with `pnpm install --frozen-lockfile`. Database, test and deploy commands are in [CLAUDE.md](CLAUDE.md#commands).
 
 ```bash
 pnpm lint

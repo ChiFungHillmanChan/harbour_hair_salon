@@ -6,7 +6,7 @@ RUN apk add --no-cache libc6-compat openssl3
 WORKDIR /app
 
 # Install pnpm
-RUN npm install -g pnpm@10.33.0
+RUN npm install -g pnpm@10.34.10
 
 COPY package.json pnpm-lock.yaml ./
 COPY prisma ./prisma
@@ -16,7 +16,7 @@ RUN pnpm install --frozen-lockfile
 FROM base AS builder
 WORKDIR /app
 RUN apk add --no-cache openssl3
-RUN npm install -g pnpm@10.33.0
+RUN npm install -g pnpm@10.34.10
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 

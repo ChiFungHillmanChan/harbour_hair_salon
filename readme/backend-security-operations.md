@@ -85,7 +85,7 @@ node --conditions=react-server --import tsx prisma/create-admin.ts
 
 ## 隔離驗證同 migration 支援範圍
 
-用 Node **24**、pnpm **10.33.0**；以 lockfile 安裝。以下 PostgreSQL 指令只用**全新、空白、即棄 localhost PostgreSQL 17 `salon_test`**，先喺專用 container／instance 建好測試帳戶及 DB。例子密碼只供本機測試，唔好用 production URL 或複製 production 個人資料。
+用 Node **24**、pnpm **10.34.10**；以 lockfile 安裝。以下 PostgreSQL 指令只用**全新、空白、即棄 localhost PostgreSQL 17 `salon_test`**，先喺專用 container／instance 建好測試帳戶及 DB。例子密碼只供本機測試，唔好用 production URL 或複製 production 個人資料。
 
 ```sh
 export SALON_TEST_DATABASE_URL='postgresql://salon_test:disposable-ci-password@127.0.0.1:5432/salon_test'
