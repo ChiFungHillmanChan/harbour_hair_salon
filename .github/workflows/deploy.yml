@@ -65,7 +65,7 @@ jobs:
       - name: Install pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 10.33.0
+          version: 10.34.10
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -149,7 +149,7 @@ jobs:
       - name: Install pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 10.33.0
+          version: 10.34.10
 
       - name: Install Vercel CLI
         # Pinned: an unpinned CLI changes under us between two deploys. Bump on purpose.
@@ -190,7 +190,7 @@ jobs:
       - name: Install pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 10.33.0
+          version: 10.34.10
 
       - name: Install Vercel CLI
         # Pinned: an unpinned CLI changes under us between two deploys. Bump on purpose.
