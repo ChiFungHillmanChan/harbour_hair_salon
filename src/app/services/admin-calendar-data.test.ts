@@ -387,4 +387,8 @@ test('the booking\'s tier discount on the board is computeBill\'s, also after st
   assert.deepEqual(serializeCalendarAppointment({ ...row, items: [] } as never).tierDiscount, { tier: 'VIP2', pence: 1000 }, 'no lines: the booked price\'s discount');
   assert.equal(serializeCalendarAppointment({ ...row, priceAtBooking: null, items: [] } as never).tierDiscount, null, 'an unknown price has no discount to show');
   assert.equal(serializeCalendarAppointment({ ...row, tierAtBooking: 'NONE', tierDiscountPercent: 0 } as never).tierDiscount, null);
+  // An NHS booking bills its own frozen discount (cheaper of NHS and standard less the tier), never the VIP percent of the NHS price.
+  const nhsQuote = JSON.stringify({ schema: 1, amountPence: 3600, priceType: 'NHS', vatDisplay: 'EXCLUDED' });
+  const nhs = { ...row, priceAtBooking: 36, quoteJson: nhsQuote, tierDiscountPence: 400, items: [] };
+  assert.deepEqual(serializeCalendarAppointment(nhs as never).tierDiscount, { tier: 'VIP2', pence: 400 });
 });

@@ -72,8 +72,9 @@ function billPrice(row: Pick<CalendarRow, 'priceAtBooking' | 'quoteJson' | 'serv
  * the amount frozen on the booked price beside a bigger bill. Null without a
  * tier, a discount, or a known price.
  */
-function billTierDiscount(row: Pick<CalendarRow, 'priceAtBooking' | 'tierAtBooking' | 'tierDiscountPercent' | 'service'> & { items?: CalendarRow['items'] }) {
-  const bill = loadBill({ priceAtBooking: row.priceAtBooking, tierDiscountPercent: row.tierDiscountPercent, consultationCreditPence: null, service: row.service, items: row.items ?? [] });
+function billTierDiscount(row: Pick<CalendarRow, 'priceAtBooking' | 'quoteJson' | 'tierAtBooking' | 'tierDiscountPercent' | 'tierDiscountPence' | 'service'> & { items?: CalendarRow['items'] }) {
+  // quoteJson and the frozen pence too: an NHS/student booking bills its own frozen discount, not the VIP percent.
+  const bill = loadBill({ priceAtBooking: row.priceAtBooking, quoteJson: row.quoteJson, tierDiscountPercent: row.tierDiscountPercent, tierDiscountPence: row.tierDiscountPence, consultationCreditPence: null, service: row.service, items: row.items ?? [] });
   return bill.known ? bookedTierDiscount({ tierAtBooking: row.tierAtBooking, tierDiscountPence: bill.tierDiscountPence }) : null;
 }
 
