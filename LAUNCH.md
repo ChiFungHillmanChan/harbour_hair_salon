@@ -438,7 +438,7 @@ Plan: `docs/superpowers/plans/2026-12-10-client-requests-plan.md`. Before this b
 
 1. Done 2026-12-10: `20261210120000_client_requests_2026_12` applied to the **preview** database by hand (`docs/square-payments-setup.md` §7); production applied it in its deploy build.
 2. R2 for treatment photos and videos: create the EU bucket, token and CORS, then set the four `R2_*` variables on Vercel Production (`docs/agents/environment.md`). Without them the customer record works but refuses uploads.
-3. Check the reply deadline in Admin → Settings (default 24 hours) and set each regular customer's tier on Admin → Users.
+3. Check the reply deadline in Admin → Settings (default 24 hours) and set each regular customer's tier on Admin → Customers (moved there from Admin → Users on 2026-12-10).
 4. The booking terms and privacy notice are dated 10 December 2026; they go live with the release.
 5. The stack stays on Vercel + Neon (owner decision 2026-12-10); the Cloudflare/AWS analysis is in the plan, §7.
 

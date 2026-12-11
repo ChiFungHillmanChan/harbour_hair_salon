@@ -11,33 +11,34 @@ import { localizeHref } from '@/i18n/paths';
 import { getLocale, getT } from '@/i18n/server';
 
 /**
- * Admin → Users' customer section (owner decision 2026-12-10): every
- * customer, not only Google accounts, each with the tier select. Filters:
- * All / Google / Email / Walk-in / Has a tier, plus the name / email / phone
- * search. Promoting to admin stays a Google-only button, as before.
+ * Admin → Customers (owner decision 2026-12-10; moved from Admin → Users the
+ * same day at the client's request): every customer, not only Google
+ * accounts, each with the tier select and a link to their record. Filters:
+ * All / Google / Email / Walk-in / VIP 1 / VIP 2 / Close customers, plus the
+ * name / email / phone search. Promoting to admin stays a Google-only button.
  * `pageQuery`: the page's other parameters, kept on every link here.
  */
+const LIST_PATH = '/admin/customers';
+
 export async function AdminCustomerList({ q, filter, page, pageQuery }: {
   q: string;
   filter: CustomerFilter;
   page: number;
   pageQuery: Record<string, string>;
 }) {
-  const [locale, t, tOps, { rows, hasMore }] = await Promise.all([
+  const [locale, t, tOps, tRecords, { rows, hasMore }] = await Promise.all([
     getLocale(),
     getT('tiers'),
     getT('adminOps'),
+    getT('customerRecords'),
     loadAdminCustomers(prisma, { filter, q, page, provider: getDatabaseProvider() }),
   ]);
-  const filterHref = (next: CustomerFilter) => `/admin/users?${new URLSearchParams({ ...pageQuery, ...(q ? { q } : {}), ...(next === 'ALL' ? {} : { kind: next }) })}`;
+  const filterHref = (next: CustomerFilter) => `${LIST_PATH}?${new URLSearchParams({ ...pageQuery, ...(q ? { q } : {}), ...(next === 'ALL' ? {} : { kind: next }) })}`;
 
   return (
     <>
-      <div className="mt-8 rounded-lg border border-zinc-200 bg-white shadow">
-        <div className="border-b border-zinc-200 p-3 sm:p-6">
-          <h2 className="text-lg font-bold text-zinc-900">{t('users.title')}</h2>
-          <p className="mt-1 text-sm text-zinc-600">{t('users.intro')}</p>
-        </div>
+      <div className="rounded-lg border border-zinc-200 bg-white shadow">
+        <p className="border-b border-zinc-200 p-3 text-sm text-zinc-600 sm:p-6">{t('users.intro')}</p>
         <nav aria-label={t('users.filterLabel')} className="flex flex-wrap gap-2 px-3 pt-3 sm:px-6 sm:pt-6">
           {CUSTOMER_FILTERS.map((option) => (
             <Link
@@ -50,7 +51,7 @@ export async function AdminCustomerList({ q, filter, page, pageQuery }: {
             </Link>
           ))}
         </nav>
-        <form action={localizeHref(locale, '/admin/users')} className="flex flex-wrap gap-2 p-3 sm:p-6">
+        <form action={localizeHref(locale, LIST_PATH)} className="flex flex-wrap gap-2 p-3 sm:p-6">
           {Object.entries(pageQuery).map(([key, value]) => <input key={key} type="hidden" name={key} value={value} />)}
           {filter !== 'ALL' && <input type="hidden" name="kind" value={filter} />}
           <input name="q" defaultValue={q} maxLength={100} aria-label={t('users.searchLabel')} placeholder={t('users.searchPlaceholder')} className="min-h-11 min-w-0 w-full rounded border px-3 py-2 text-base sm:flex-1" />
@@ -91,6 +92,8 @@ export async function AdminCustomerList({ q, filter, page, pageQuery }: {
                         <CustomerTierSelect userId={row.id} name={name} tier={row.tier} />
                       </td>
                       <td data-actions data-label={t('users.columns.action')} className="px-6 py-4 text-right">
+                        <div className="flex flex-wrap justify-end gap-2">
+                        <Link href={`/admin/customers/${row.id}`} className="inline-flex min-h-11 items-center rounded-md border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-900 hover:bg-zinc-100">{tRecords('list.open')}</Link>
                         {row.kind === 'GOOGLE' && (
                           <form action={promoteGoogleUserToAdmin.bind(null, row.id)}>
                             <button className="min-h-11 rounded-md bg-zinc-900 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-zinc-700">
@@ -98,6 +101,7 @@ export async function AdminCustomerList({ q, filter, page, pageQuery }: {
                             </button>
                           </form>
                         )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -107,7 +111,7 @@ export async function AdminCustomerList({ q, filter, page, pageQuery }: {
           </div>
         )}
       </div>
-      <Pagination path="/admin/users" page={page} hasMore={hasMore} query={{ ...pageQuery, ...(q ? { q } : {}), ...(filter === 'ALL' ? {} : { kind: filter }) }} />
+      <Pagination path={LIST_PATH} page={page} hasMore={hasMore} query={{ ...pageQuery, ...(q ? { q } : {}), ...(filter === 'ALL' ? {} : { kind: filter }) }} />
     </>
   );
 }

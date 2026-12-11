@@ -173,6 +173,7 @@ export async function eraseCustomerData(userId: string, confirmation: string): P
   if ('refused' in outcome) return refuse(outcome.refused, outcome.count === undefined ? undefined : { count: outcome.count });
 
   revalidateAllLocales(revalidatePath, '/admin/users');
+  revalidateAllLocales(revalidatePath, '/admin/customers');
   revalidateAllLocales(revalidatePath, '/admin');
   revalidateAllLocales(revalidatePath, '/admin/reviews');
   // The public reviews page names review authors.

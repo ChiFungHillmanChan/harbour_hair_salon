@@ -11,17 +11,12 @@ import { ResetPasswordButton } from '@/components/admin/ResetPasswordButton';
 import { RowActionButton } from '@/components/admin/RowActionButton';
 import { formatSalonMediumDate } from '@/i18n/dates';
 import { getLocale, getT } from '@/i18n/server';
-import { AdminCustomerList } from '@/components/admin/AdminCustomerList';
-import { customerFilterFrom } from '@/app/services/admin-customer-list';
 
-export default async function AdminUsersPage({ searchParams }: { searchParams: Promise<{ page?: string; q?: string; admins?: string; erase?: string; kind?: string }> }) {
+export default async function AdminUsersPage({ searchParams }: { searchParams: Promise<{ admins?: string; erase?: string }> }) {
   const session = await requireAdmin();
   const [query, locale, t] = await Promise.all([searchParams, getLocale(), getT('adminOps')]);
-  const page = pageNumber(query.page);
   const adminPage = pageNumber(query.admins);
-  const q = searchText(query.q);
-  // Every customer, not only Google accounts (owner decision 2026-12-10): AdminCustomerList.
-  const kind = customerFilterFrom(query.kind);
+  // Customers and their tiers are listed under Admin → Customers (client, 2026-12-10).
   const adminRows = await prisma.user.findMany({
     where: { role: 'ADMIN' },
     select: {
@@ -92,8 +87,7 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: P
         </AdminResponsiveTable>
       </div>
 
-      <Pagination path="/admin/users" page={adminPage} pageKey="admins" hasMore={adminRows.length > 25} query={{ q, page: String(page), ...(kind === 'ALL' ? {} : { kind }) }} />
-      <AdminCustomerList q={q} filter={kind} page={page} pageQuery={{ admins: String(adminPage) }} />
+      <Pagination path="/admin/users" page={adminPage} pageKey="admins" hasMore={adminRows.length > 25} query={{}} />
 
       <CustomerErasureSection query={searchText(query.erase)} />
     </div>

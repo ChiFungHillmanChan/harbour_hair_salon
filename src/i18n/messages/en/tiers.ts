@@ -30,7 +30,7 @@ const tiers = {
     title: 'Customers',
     intro: 'Every customer account: Google, email sign-up and walk-ins entered by staff. Erased accounts are not listed. Only an administrator can set a tier; a customer never can. A new tier applies to new bookings only.',
     filterLabel: 'Show',
-    filters: { ALL: 'All', GOOGLE: 'Google', EMAIL: 'Email', WALK_IN: 'Walk-in', TIER: 'Has a tier' },
+    filters: { ALL: 'All', GOOGLE: 'Google', EMAIL: 'Email', WALK_IN: 'Walk-in', VIP1: 'VIP 1', VIP2: 'VIP 2', CLOSE: 'Close customers' },
     kinds: { GOOGLE: 'Google', EMAIL: 'Email', WALK_IN: 'Walk-in' },
     searchLabel: 'Search customers',
     searchPlaceholder: 'Name, email or phone',

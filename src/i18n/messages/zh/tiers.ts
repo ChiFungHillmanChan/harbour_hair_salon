@@ -25,7 +25,7 @@ const tiers: Localized<Messages['tiers']> = {
     title: '顧客',
     intro: '所有顧客帳戶：Google、電郵註冊，以及職員輸入的 walk-in 顧客。已刪除資料的帳戶不會列出。只有管理員可以設定等級，顧客自己永遠不能更改。新等級只適用於之後的新預約。',
     filterLabel: '顯示',
-    filters: { ALL: '全部', GOOGLE: 'Google', EMAIL: '電郵', WALK_IN: 'Walk-in', TIER: '有等級' },
+    filters: { ALL: '全部', GOOGLE: 'Google', EMAIL: '電郵', WALK_IN: 'Walk-in', VIP1: 'VIP 1', VIP2: 'VIP 2', CLOSE: '熟客' },
     kinds: { GOOGLE: 'Google', EMAIL: '電郵', WALK_IN: 'Walk-in' },
     searchLabel: '搜尋顧客',
     searchPlaceholder: '姓名、電郵或電話',

@@ -5,9 +5,10 @@ import { translator, type Namespace } from '../../i18n/messages';
 import type { Locale } from '../../i18n/config';
 import { placeholderEmailFor } from '../../app/lib/walk-in-customer';
 
-// Admin → Users lists every customer with a tier select (owner decision
-// 2026-12-10): email sign-ups and walk-ins as well as Google accounts. Making a
-// customer an admin stays a Google-only button.
+// Admin → Customers lists every customer with a tier select (owner decision
+// 2026-12-10; moved from Admin → Users the same day): email sign-ups and
+// walk-ins as well as Google accounts. Making a customer an admin stays a
+// Google-only button, and every row opens the customer's record.
 
 type Element = { type: unknown; props: Record<string, unknown> };
 function elements(node: unknown): Element[] {
@@ -52,7 +53,7 @@ function load(locale: Locale = 'en-GB') {
 
 test('email and walk-in customers are listed with Google ones, each with its tier select', async () => {
   const { list, queries } = load();
-  const nodes = elements(await list.AdminCustomerList({ q: '', filter: 'ALL', page: 1, pageQuery: { admins: '1' } }));
+  const nodes = elements(await list.AdminCustomerList({ q: '', filter: 'ALL', page: 1, pageQuery: {} }));
   const selects = nodes.filter((node) => node.type === CustomerTierSelect).map((node) => [node.props.userId, node.props.tier]);
   assert.deepEqual(selects, [['google', 'NONE'], ['email', 'VIP1'], ['walk-in', 'CLOSE']]);
   // The query asks for customers only, never erased ones.
@@ -67,16 +68,21 @@ test('email and walk-in customers are listed with Google ones, each with its tie
   assert.doesNotMatch(page, /walk-in\.harbourhair\.invalid/);
   assert.match(page, /No email/);
   assert.match(page, /Walk-in/);
-  for (const label of ['All', 'Google', 'Email', 'Walk-in', 'Has a tier']) assert.ok(nodes.some((node) => node.type === Link && text(node) === label), label);
+  for (const label of ['All', 'Google', 'Email', 'Walk-in', 'VIP 1', 'VIP 2', 'Close customers']) assert.ok(nodes.some((node) => node.type === Link && text(node) === label), label);
+  assert.ok(!nodes.some((node) => text(node) === 'Has a tier'), 'no single tier filter any more');
+  const records = nodes.filter((node) => node.type === Link && text(node) === 'Open record').map((node) => node.props.href);
+  assert.deepEqual(records, ['/admin/customers/google', '/admin/customers/email', '/admin/customers/walk-in']);
 });
 
 test('the filter and search reach the query, and the filter links keep the search', async () => {
   const { list, queries } = load();
-  const nodes = elements(await list.AdminCustomerList({ q: 'wendy', filter: 'WALK_IN', page: 2, pageQuery: { admins: '3' } }));
+  const nodes = elements(await list.AdminCustomerList({ q: 'wendy', filter: 'WALK_IN', page: 2, pageQuery: {} }));
   assert.equal(queries[0].skip, 25);
   assert.match(JSON.stringify(queries[0].where), /walk-in\.harbourhair\.invalid/);
-  const tierLink = nodes.find((node) => node.type === Link && text(node) === 'Has a tier');
-  assert.equal(tierLink?.props.href, '/admin/users?admins=3&q=wendy&kind=TIER');
+  const closeLink = nodes.find((node) => node.type === Link && text(node) === 'Close customers');
+  assert.equal(closeLink?.props.href, '/admin/customers?q=wendy&kind=CLOSE');
+  const form = nodes.find((node) => node.type === 'form' && node.props.action === '/admin/customers');
+  assert.ok(form, 'the search stays on Admin → Customers');
   const current = nodes.find((node) => node.type === Link && node.props['aria-current'] === 'page');
   assert.equal(text(current), 'Walk-in');
 });
@@ -84,5 +90,5 @@ test('the filter and search reach the query, and the filter links keep the searc
 test('the list reads in Chinese too', async () => {
   const nodes = elements(await load('zh-HK').list.AdminCustomerList({ q: '', filter: 'ALL', page: 1, pageQuery: {} }));
   const page = text(nodes[0]);
-  for (const word of ['顧客', '有等級', '沒有電郵']) assert.ok(page.includes(word), word);
+  for (const word of ['顧客', 'VIP 1', '熟客', '沒有電郵', '打開紀錄']) assert.ok(page.includes(word), word);
 });
