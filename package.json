@@ -2,7 +2,7 @@
   "name": "harbour_hair_salon",
   "version": "0.1.0",
   "private": true,
-  "packageManager": "pnpm@10.33.0",
+  "packageManager": "pnpm@10.34.10",
   "engines": {
     "node": "24.x"
   },
@@ -49,12 +49,12 @@
       "unrs-resolver"
     ],
     "overrides": {
-      "postcss": "8.5.28",
-      "@prisma/config@6.19.3>deepmerge-ts": "8.0.0",
-      "source-map-js": "1.2.2",
-      "@prisma/config@6.19.3>effect": "3.22.4",
+      "postcss": "8.5.34",
+      "@prisma/config@6.19.3>deepmerge-ts": "8.0.2",
+      "source-map-js": "1.3.0",
+      "@prisma/config@6.19.3>effect": "3.22.6",
       "cross-spawn": "7.1.2",
-      "@typescript-eslint/typescript-estree>minimatch": "11.0.10"
+      "@typescript-eslint/typescript-estree>minimatch": "11.0.12"
     },
     "auditConfig": {
       "ignoreGhsas": [
@@ -75,24 +75,24 @@
     "bcryptjs": "^3.0.3",
     "date-fns": "^4.4.0",
     "date-fns-tz": "^3.2.0",
-    "jose": "^6.2.19",
-    "next": "16.5.0",
+    "jose": "^6.3.1",
+    "next": "16.5.1",
     "node-ical": "^0.27.7",
     "otpauth": "^9.6.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "react-email": "^6.11.18",
-    "resend": "^6.41.0",
+    "react-email": "^6.11.20",
+    "resend": "^6.43.2",
     "server-only": "^0.0.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",
-    "@types/node": "^24.19.4",
+    "@types/node": "^24.19.5",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "eslint": "^9",
-    "eslint-config-next": "16.5.0",
+    "eslint": "^10.16.0",
+    "eslint-config-next": "16.5.1",
     "prisma": "6.19.3",
     "sharp": "^0.35.6",
     "tailwindcss": "^4.3.5",
