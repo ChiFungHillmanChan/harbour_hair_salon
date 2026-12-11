@@ -289,9 +289,12 @@ test('pending requests carry their reply deadline from the live setting; pencil-
   t.mock.method(console, 'error', () => {});
   const made = new Date('2026-12-14T09:00:00Z');
   const pending = [
-    { id: 'online-far', date: new Date('2026-12-20T10:00:00Z'), createdAt: made, notifications: [{ id: 'n1' }], status: 'PENDING', user: { name: 'A' }, stylist: { name: 'S' }, service: { name: 'Cut' } },
-    { id: 'online-soon', date: new Date('2026-12-14T15:00:00Z'), createdAt: made, notifications: [{ id: 'n2' }], status: 'PENDING', user: { name: 'B' }, stylist: { name: 'S' }, service: { name: 'Cut' } },
-    { id: 'pencil', date: new Date('2026-12-20T10:00:00Z'), createdAt: made, notifications: [], status: 'PENDING', user: { name: 'C' }, stylist: { name: 'S' }, service: { name: 'Cut' } },
+    { id: 'online-far', date: new Date('2026-12-20T10:00:00Z'), createdAt: made, notifications: [{ id: 'n1' }], status: 'PENDING', durationAtBooking: null, user: { name: 'A' }, stylist: { name: 'S' }, service: { name: 'Cut', duration: 45 } },
+    { id: 'online-soon', date: new Date('2026-12-14T15:00:00Z'), createdAt: made, notifications: [{ id: 'n2' }], status: 'PENDING', durationAtBooking: 90, user: { name: 'B' }, stylist: { name: 'S' }, service: { name: 'Cut', duration: 45 } },
+    { id: 'pencil', date: new Date('2026-12-20T10:00:00Z'), createdAt: made, notifications: [], status: 'PENDING', durationAtBooking: null, user: { name: 'C' }, stylist: { name: 'S' }, service: { name: 'Cut', duration: 45 } },
+    // A deposit taken while the request is still pending: only the daily run lapses it, 12 hours after the visit.
+    { id: 'online-taken', date: new Date('2026-12-20T10:00:00Z'), createdAt: made, notifications: [{ id: 'n3' }], status: 'PENDING', durationAtBooking: null, user: { name: 'D' }, stylist: { name: 'S' }, service: { name: 'Cut', duration: 45 },
+      paymentAttempt: { status: 'CAPTURED', amountPence: 2000, refunds: [] } },
   ];
   const selects: Record<string, unknown>[] = [];
   const load = (settings: () => Promise<unknown>) => loadServerModule<typeof import('./admin-calendar-data')>('src/app/services/admin-calendar-data.ts', {
@@ -315,11 +318,21 @@ test('pending requests carry their reply deadline from the live setting; pencil-
     ['online-far', '2026-12-15T09:00:00.000Z'],
     ['online-soon', '2026-12-14T15:00:00.000Z'],
     ['pencil', null],
+    ['online-taken', '2026-12-20T10:00:00.000Z'],
+  ]);
+  // Review 2026-12-11 #7: when it really lapses (pending-request-lapse.ts) — the
+  // reply deadline, or the END of a visit whose start comes first (never the start).
+  assert.deepEqual(result.pendingAppointments.map((row) => [row.id, row.lapsesAt]), [
+    ['online-far', '2026-12-15T09:00:00.000Z'],
+    ['online-soon', '2026-12-14T16:30:00.000Z'],
+    ['pencil', null],
+    ['online-taken', '2026-12-20T22:45:00.000Z'],
   ]);
   assert.equal('notifications' in result.pendingAppointments[0], false, 'nothing but the deadline reaches the board');
   assert.deepEqual(selects[0].notifications, { where: { eventKey: { endsWith: '/0/SALON_ALERT' } }, select: { id: true }, take: 1 });
   const unreadable = await load(async () => { throw new Error('cold start'); }).getAdminCalendarData({ date: '2026-12-14', view: 'year' });
-  assert.deepEqual(unreadable.pendingAppointments.map((row) => row.replyBy), [null, null, null]);
+  assert.deepEqual(unreadable.pendingAppointments.map((row) => row.replyBy), [null, null, null, null]);
+  assert.deepEqual(unreadable.pendingAppointments.map((row) => row.lapsesAt), [null, null, null, null]);
 });
 
 // Customer tiers (owner decisions 2026-12-10): the board shows the customer's

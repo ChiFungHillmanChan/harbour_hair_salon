@@ -6,7 +6,7 @@ import { runSerializableWithRetry } from './booking-service';
 import { linkedDepositSelect, planDepositForClosing, releaseDepositHold, settleDepositBeforeClosing, submitDepositRefund } from './deposit-lifecycle';
 import { enqueueAppointmentNotification } from './notification-outbox-service';
 import { isRequestLapseNoticeDue, onlineRequestAlertKey, onlineRequestFilter, readSalonPhoneForLapseNotice } from './request-lapse-notice';
-import { isReplyWindowOver } from '@/app/lib/pending-reply';
+import { DEPOSIT_MONEY_IN_FLIGHT, isReplyWindowOver, TAKEN_DEPOSIT_LAPSE_GRACE_MS } from '@/app/lib/pending-reply';
 import { invalidateStylistIcalFeedFromCron } from './stylist-ical-cache';
 import { changedTreatwellSyncStatus, getTreatwellApiConfiguration } from './treatwell-api';
 
@@ -29,16 +29,11 @@ const lapseInclude = {
  * a capture with Square and closes the request as a staff decline would,
  * refunding a taken deposit in full.
  */
-const MONEY_IN_FLIGHT = ['CAPTURING', 'CAPTURE_UNKNOWN', 'CAPTURED'];
+const MONEY_IN_FLIGHT: string[] = [...DEPOSIT_MONEY_IN_FLIGHT];
 
-/**
- * How long after its appointment ended a request whose deposit was taken (or
- * may have been) is left for staff to mark completed (keeping the deposit) or
- * decline (refunding it) before the daily run refunds it by itself. The
- * notifications cron runs every half hour during the day: without this, the
- * first run after a visit refunded a customer who had just been served.
- */
-export const TAKEN_DEPOSIT_LAPSE_GRACE_MS = 12 * 60 * 60_000;
+// Both defined beside the reply deadline, so the admin list's lapse time
+// (requestLapsesAt) reads the same statuses and grace as this step.
+export { TAKEN_DEPOSIT_LAPSE_GRACE_MS };
 
 /** Captures nobody saw finish: settled from Square's word before their request can close (deposit-lifecycle.ts). */
 const UNSETTLED_CAPTURE = ['CAPTURING', 'CAPTURE_UNKNOWN'];

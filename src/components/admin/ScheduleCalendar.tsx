@@ -700,7 +700,7 @@ export function ScheduleCalendar({
                   </button>
                   <p className="text-sm text-zinc-600">{t('appointment.withStylist', { service: appt.service.name, stylist: appt.stylist.name })}</p>
                   {appt.deposit && <DepositChip deposit={appt.deposit} t={t} className="mt-1" />}
-                  <PendingReplyDeadline replyBy={appt.replyBy} t={t} />
+                  <PendingReplyDeadline replyBy={appt.replyBy} lapsesAt={appt.lapsesAt} t={t} />
                 </div>
                 <PendingActions apptId={appt.id} started={hasAppointmentStarted(appt.date)} deposit={appt.deposit} onDone={() => router.refresh()} />
               </div>

@@ -17,7 +17,7 @@ import type { DiaryKind } from './google-diary-classify';
 import { DEFAULT_LOCALE, type Locale } from '@/i18n/config';
 import { loadPublishedTranslations, overlay } from './content/translations';
 import type { ContentFields } from './content/fields';
-import { replyDeadline } from '@/app/lib/pending-reply';
+import { DEPOSIT_MONEY_IN_FLIGHT, replyDeadline, requestLapsesAt } from '@/app/lib/pending-reply';
 import { ONLINE_REQUEST_ALERT_SUFFIX } from './request-lapse-notice';
 import { readPendingResponseHours } from './pending-reply-deadline';
 import { bookedTierDiscount } from '@/app/lib/booked-tier-discount';
@@ -131,19 +131,33 @@ export type CalendarDialogService = ReturnType<typeof serializeDialogService>;
 
 const pendingSelect = {
   id: true, date: true, status: true, createdAt: true,
+  // The visit's length: a request whose start comes first lapses at its end.
+  durationAtBooking: true,
   // Its version-0 salon alert: a request the customer sent online, which has a reply deadline (2026-12-10).
   notifications: { where: { eventKey: { endsWith: ONLINE_REQUEST_ALERT_SUFFIX } }, select: { id: true }, take: 1 },
   user: { select: { name: true } },
   stylist: { select: { name: true } },
-  service: { select: { name: true } },
+  service: { select: { name: true, duration: true } },
   paymentAttempt: { select: depositViewSelect },
 } satisfies Prisma.AppointmentSelect;
 type PendingRow = Prisma.AppointmentGetPayload<{ select: typeof pendingSelect }>;
 
-function serializePending({ paymentAttempt, date, createdAt, notifications, ...row }: PendingRow, replyHours: number | null) {
-  // When staff must answer by; null for a staff pencil-in (never lapses early) or an unreadable setting.
-  const replyBy = replyHours !== null && notifications.length > 0 ? replyDeadline({ createdAt, date }, replyHours).toISOString() : null;
-  return { ...row, date: date.toISOString(), deposit: depositView(paymentAttempt), replyBy };
+const MONEY_IN_FLIGHT: readonly string[] = DEPOSIT_MONEY_IN_FLIGHT;
+
+function serializePending({ paymentAttempt, date, createdAt, notifications, durationAtBooking, service: { duration, ...service }, ...row }: PendingRow, replyHours: number | null) {
+  // Both null for a staff pencil-in (never lapses early) or an unreadable setting.
+  const online = replyHours !== null && notifications.length > 0;
+  const depositTaken = paymentAttempt != null && MONEY_IN_FLIGHT.includes(paymentAttempt.status);
+  // When staff must answer by: the reply deadline, or the start when that comes
+  // first or no reply window applies (a deposit taken). From the start a
+  // request can no longer be confirmed.
+  const replyBy = !online ? null : depositTaken ? date.toISOString() : replyDeadline({ createdAt, date }, replyHours).toISOString();
+  // When it really lapses (review 2026-12-11): the lapse step's own rules, so
+  // a request whose start comes first names the end of its visit, never the start.
+  const lapsesAt = online
+    ? requestLapsesAt({ createdAt, date, durationMinutes: durationAtBooking ?? duration, depositTaken }, replyHours).toISOString()
+    : null;
+  return { ...row, service, date: date.toISOString(), deposit: depositView(paymentAttempt), replyBy, lapsesAt };
 }
 export type PendingAppointment = ReturnType<typeof serializePending>;
 
