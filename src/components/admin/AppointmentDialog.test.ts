@@ -373,6 +373,16 @@ test('a refund Square has not confirmed can be marked settled outside the websit
   }
 });
 
+// 2026-12-11: a cancelled booking whose deposit was kept (late cancellation,
+// no-show) opens this dialog from the cancelled list, and Refund deposit is
+// there for it, told the booking is cancelled (its wording says so).
+test('a cancelled booking with a kept deposit gets Refund deposit too', () => {
+  const kept = { state: 'KEPT', amountPence: 2000, refundablePence: 2000 };
+  const nodes = dialog(depositTarget('CANCELLED', kept), {}).render();
+  assert.deepEqual(nodes.filter((node) => node.type === RefundDeposit).map((node) => node.props),
+    [{ appointmentId: 'appt-1', customerName: 'Mei', bookingStatus: 'CANCELLED', deposit: kept }]);
+});
+
 // The Arrived / Not arrived toggle (late-arrival rule). Final review M3: clearing
 // an arrival once the start is 15 minutes past asks first — the next run may
 // cancel the booking. F6: a failed request shows an error and refreshes the

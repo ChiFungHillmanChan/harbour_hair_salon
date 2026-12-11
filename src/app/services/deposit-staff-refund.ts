@@ -19,6 +19,14 @@ import type { createSquareGateway } from './square-gateway';
 //     own idempotency key — the first send claimed (REQUESTED → SUBMITTING)
 //     before Square is called (submitRefund);
 //   - the booking itself never changes.
+// Any booking status (owner rule, CLAUDE.md §7 "works whatever the status";
+// made true 2026-12-11): what decides is the deposit, taken (CAPTURED or KEPT)
+// with something left to refund. Until then only CONFIRMED / COMPLETED were
+// let through, so the KEPT branch below could never run: staff could not give
+// back, as goodwill, a deposit kept on a late cancellation or a no-show (a
+// CANCELLED booking; the schema has no separate no-show status). A request
+// whose deposit was taken (PENDING) is let through too: declining or lapsing
+// it later refunds only what is left (refundableRemainderPence).
 // A deposit staff had recorded as kept (KEPT) becomes CAPTURED again in the
 // same transaction: it is no longer kept, and reconciliation, the attention
 // list and the pages then read it like any other taken deposit with a refund.
@@ -29,9 +37,6 @@ import type { createSquareGateway } from './square-gateway';
 
 type StaffRefundDb = Pick<Prisma.TransactionClient, 'appointment' | 'paymentAttempt' | 'paymentRefund' | 'auditEvent'>;
 type RefundGateway = Pick<ReturnType<typeof createSquareGateway>, 'refund'>;
-
-/** Bookings whose deposit staff may refund without cancelling: the visit stands (or happened). */
-export const STAFF_REFUNDABLE_BOOKING_STATUSES: readonly string[] = ['CONFIRMED', 'COMPLETED'];
 
 /** The longest reason staff may give (stored on the refund row; never sent to Square). */
 export const STAFF_REFUND_NOTE_MAX = 300;
@@ -56,7 +61,6 @@ export type StaffRefundInput = {
  * Why nothing was refunded, or the refund row written.
  *  - CLAIMED: the row is committed (REQUESTED); Square is asked next.
  *  - NOT_FOUND: no such booking.
- *  - WRONG_STATUS: a request, or a cancelled booking (cancelling has its own refund choice).
  *  - NOT_TAKEN: no deposit was taken (none, a hold, released, or still being taken).
  *  - NOTHING_LEFT: every penny is already refunded or on its way.
  *  - TOO_MUCH: more than is still refundable.
@@ -66,7 +70,6 @@ export type StaffRefundInput = {
 export type StaffRefundClaim =
   | { kind: 'CLAIMED'; refundId: string; amountPence: number; refundablePence: number }
   | { kind: 'NOT_FOUND' }
-  | { kind: 'WRONG_STATUS'; status: string }
   | { kind: 'NOT_TAKEN' }
   | { kind: 'NOTHING_LEFT' }
   | { kind: 'TOO_MUCH'; refundablePence: number }
@@ -89,9 +92,10 @@ const claimAttemptSelect = {
  * Never calls Square.
  */
 export async function claimStaffRefund(tx: StaffRefundDb, input: StaffRefundInput): Promise<StaffRefundClaim> {
-  const appointment = await tx.appointment.findUnique({ where: { id: input.appointmentId }, select: { status: true } });
+  // Read inside the transaction so a booking erased meanwhile is refused; its
+  // status is deliberately not checked (see the top of this file).
+  const appointment = await tx.appointment.findUnique({ where: { id: input.appointmentId }, select: { id: true } });
   if (!appointment) return { kind: 'NOT_FOUND' };
-  if (!STAFF_REFUNDABLE_BOOKING_STATUSES.includes(appointment.status)) return { kind: 'WRONG_STATUS', status: appointment.status };
   const attempt = await tx.paymentAttempt.findUnique({ where: { appointmentId: input.appointmentId }, select: claimAttemptSelect });
   if (!attempt || (attempt.status !== 'CAPTURED' && attempt.status !== 'KEPT') || attempt.amountPence <= 0) return { kind: 'NOT_TAKEN' };
   const refundablePence = refundableDepositPence(attempt);

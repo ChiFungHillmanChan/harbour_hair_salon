@@ -10,11 +10,14 @@ const depositRefund = {
   /** Admin → Schedule → booking: the "Refund deposit" panel (components/admin/DepositRefundButton.tsx). */
   panel: {
     help: 'Refund all or part of the deposit without cancelling the booking (for example a deposit taken by mistake). Up to {amount} can be refunded.',
+    /** A cancelled booking: the deposit kept on a late cancellation or no-show, given back as goodwill. */
+    helpCancelled: 'Refund all or part of the deposit kept when this booking was cancelled (for example as goodwill after a late cancellation or a no-show). The booking stays cancelled. Up to {amount} can be refunded.',
     amount: 'Amount to refund (£)',
     note: 'Reason (for staff, not sent to the customer)',
     notePlaceholder: 'e.g. deposit taken by mistake',
     notify: 'Email the customer that the deposit was refunded',
     confirm: 'Refund {amount} to {customer}? The booking is not cancelled.',
+    confirmCancelled: 'Refund {amount} to {customer}? The booking stays cancelled.',
     submit: 'Refund {amount}',
     sending: 'Refunding…',
     back: 'Back',
@@ -31,7 +34,6 @@ const depositRefund = {
     tooMuch: 'At most {amount} can still be refunded.',
     nothingLeft: 'This deposit has already been refunded in full.',
     changed: 'This deposit changed while the dialog was open (perhaps it was just refunded). The board has been refreshed: check it before trying again.',
-    wrongStatus: 'Only a confirmed or completed booking’s deposit can be refunded here. To cancel a booking, use Cancel booking, which has its own refund choice.',
     notTaken: 'This booking has no deposit taken to refund.',
     unavailable: 'Square payments are switched off here, or this deposit was taken with other Square credentials, so it cannot be refunded from this site. Refund it in the Square Dashboard.',
     notFound: 'This booking no longer exists. Close it and refresh the board.',

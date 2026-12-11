@@ -118,7 +118,6 @@ test('every refusal says why, refreshes the board where the deposit may have mov
   t.mock.method(console, 'error', () => {});
   const cases: [StaffRefundOutcome | Error, string, boolean][] = [
     [{ kind: 'NOT_FOUND' }, 'This booking no longer exists. Close it and refresh the board.', true],
-    [{ kind: 'WRONG_STATUS', status: 'CANCELLED' }, 'Only a confirmed or completed booking’s deposit can be refunded here. To cancel a booking, use Cancel booking, which has its own refund choice.', true],
     [{ kind: 'NOT_TAKEN' }, 'This booking has no deposit taken to refund.', true],
     [{ kind: 'NOTHING_LEFT' }, 'This deposit has already been refunded in full.', true],
     [{ kind: 'TOO_MUCH', refundablePence: 1500 }, 'At most £15.00 can still be refunded.', true],

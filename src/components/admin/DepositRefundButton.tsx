@@ -20,8 +20,12 @@ const poundsText = (pence: number) => `${Math.floor(pence / 100)}.${String(pence
 
 /**
  * "Refund deposit" in the booking dialog's deposit area (plan §7b): refund all
- * or part of a confirmed or completed booking's taken deposit without
- * cancelling it (actions/admin-deposit-refund.ts). A panel opens with the
+ * or part of a booking's taken deposit without changing the booking
+ * (actions/admin-deposit-refund.ts). Offered whatever the booking's status
+ * while something is left to refund (2026-12-11): a cancelled booking's kept
+ * deposit (late cancellation, no-show) can be given back as goodwill, and the
+ * panel then says the booking stays cancelled. Cancelled bookings open this
+ * dialog from the list under the day/week grids and from the phone's agenda. A panel opens with the
  * amount prefilled to everything still refundable (editable), a reason, and
  * "email the customer" ticked; its submit button names the amount and says the
  * booking stays. Once Square accepts, the board refreshes and the chip reads
@@ -50,7 +54,9 @@ export function DepositRefundButton({ appointmentId, customerName, bookingStatus
   const inFlight = useRef(false);
   const money = (pence: number) => formatGBP(pence, HTML_LANG[t.locale]);
 
-  const offered = (bookingStatus === 'CONFIRMED' || bookingStatus === 'COMPLETED') && refundable > 0;
+  // The server decides again (services/deposit-staff-refund.ts); the status only picks the wording.
+  const offered = refundable > 0;
+  const cancelled = bookingStatus === 'CANCELLED';
   const amountPence = parsePounds(amountText);
   const amountOk = amountPence !== null && amountPence <= refundable;
   const noteOk = note.trim().length > 0;
@@ -90,7 +96,7 @@ export function DepositRefundButton({ appointmentId, customerName, bookingStatus
       )}
       {offered && open && (
         <div className="mt-2 space-y-2 rounded border border-zinc-300 bg-white p-3">
-          <p className="text-xs text-zinc-600">{t('panel.help', { amount: money(refundable) })}</p>
+          <p className="text-xs text-zinc-600">{t(cancelled ? 'panel.helpCancelled' : 'panel.help', { amount: money(refundable) })}</p>
           <div>
             <label className="mb-1 block text-xs font-medium text-zinc-700" htmlFor="deposit-refund-amount">{t('panel.amount')}</label>
             <input
@@ -120,7 +126,7 @@ export function DepositRefundButton({ appointmentId, customerName, bookingStatus
             <input type="checkbox" checked={notify} onChange={(event) => setNotify(event.target.checked)} />
             {t('panel.notify')}
           </label>
-          {amountOk && amountPence !== null && <p className="text-xs font-medium text-zinc-900">{t('panel.confirm', { amount: money(amountPence), customer: customerName })}</p>}
+          {amountOk && amountPence !== null && <p className="text-xs font-medium text-zinc-900">{t(cancelled ? 'panel.confirmCancelled' : 'panel.confirm', { amount: money(amountPence), customer: customerName })}</p>}
           <div className="flex flex-wrap gap-2">
             <button
               type="button"

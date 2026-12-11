@@ -27,9 +27,10 @@ const CONTROL = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g;
 
 /**
  * Admin → Schedule → booking → "Refund deposit" (plan §7b): refund all or
- * part of a confirmed or completed booking's taken deposit WITHOUT cancelling
- * the booking — the bug of 2026-12-10, when the cancel dialog's refund box
- * silently did nothing on Save. Administrators only; the amount is checked
+ * part of a booking's taken deposit WITHOUT changing the booking — the bug of
+ * 2026-12-10, when the cancel dialog's refund box silently did nothing on
+ * Save. Any booking status (2026-12-11): a cancelled booking's kept deposit
+ * too, as goodwill after a late cancellation or no-show. Administrators only; the amount is checked
  * again on the server against what is still refundable; staff give a reason
  * (kept on the refund row). The money rules are services/deposit-staff-refund.ts
  * (row claimed before Square, never inside a transaction, the existing retry
@@ -78,7 +79,6 @@ export async function refundDepositByAdmin(input: {
 
   switch (outcome.kind) {
     case 'NOT_FOUND': return { success: false, error: t('result.notFound'), refresh: true };
-    case 'WRONG_STATUS': return { success: false, error: t('result.wrongStatus'), refresh: true };
     case 'NOT_TAKEN': return { success: false, error: t('result.notTaken'), refresh: true };
     case 'NOTHING_LEFT': return { success: false, error: t('result.nothingLeft'), refresh: true };
     case 'TOO_MUCH': return { success: false, error: t('result.tooMuch', { amount: money(outcome.refundablePence) }), refresh: true };
