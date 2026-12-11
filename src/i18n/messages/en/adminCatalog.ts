@@ -6,6 +6,8 @@ const adminCatalog = {
     newTitle: 'New service',
     newIntro: 'Add a service or price option to the menu.',
     saved: 'Saved successfully.',
+    /** An NHS/student price not below its standard price (services/pricing/nhs-price-check.ts): on the edit page and after a save; a warning, never a block. */
+    nhsNotBelowStandard: 'Check the prices: the NHS / student price ({nhs}) is not below the standard price ({standard}) of the same option and length, so a customer choosing it would pay as much or more. This is only a warning; saving is not blocked.',
     settingsTitle: 'Service settings',
     settingsHelp: 'These settings take effect as soon as you save, in both languages. The customer-facing text and the price are edited above and go live when you publish.',
     price: 'Price (£)',
@@ -79,6 +81,8 @@ const adminCatalog = {
     title: 'Services & Pricing',
     intro: 'Add, edit and retire services and price options. Settings apply as soon as they are saved; names, descriptions and prices go live on <link>the public services page</link> when both languages are published.',
     newService: 'New service',
+    /** Beside an NHS/student price not below its standard pair (services/pricing/nhs-price-check.ts). */
+    nhsNotBelowStandard: 'Not below the standard price ({amount}): check it',
     stats: {
       total: 'Total services',
       categories: 'Categories',

@@ -45,6 +45,7 @@ const billing: Localized<Messages['billing']> = {
     goBack: '返回',
     itemsTotal: '項目',
     tierDiscount: 'VIP 折扣（{percent}%）',
+    tierDiscountPlain: '等級折扣',
     credit: '諮詢費抵扣',
     depositPaid: '已付訂金',
     paidInSalon: '店內已收',

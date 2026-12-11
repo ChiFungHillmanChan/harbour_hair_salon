@@ -4,6 +4,7 @@
 // Pure: spread `billSelect` into a query, then pass the row to loadBillInput.
 import type { Prisma } from '@prisma/client';
 import { toPence } from './pricing/money';
+import { parseQuote } from './pricing/quote';
 import { computeBill, isRefundCountedAsReturned, type Bill, type BillInput, type BillItemInput } from './appointment-bill';
 
 /** One bill line's columns (AppointmentItem), oldest first. */
@@ -25,7 +26,11 @@ export const billItemSelect = {
  */
 export const billSelect = {
   priceAtBooking: true,
+  // The recorded quote says whether the booked line is NHS/student-priced, and
+  // tierDiscountPence is then that line's frozen discount (computeBill).
+  quoteJson: true,
   tierDiscountPercent: true,
+  tierDiscountPence: true,
   consultationCreditPence: true,
   service: { select: { name: true } },
   // Removed lines are read too: the bill drops them, the admin history keeps them.
@@ -37,7 +42,13 @@ export const billSelect = {
 /** The shape billSelect returns, written structurally so a wider select fits too. */
 export type BillSource = {
   priceAtBooking: { toString(): string } | number | null;
+  /**
+   * Required, never defaulted: a caller that forgot it would bill an
+   * NHS/student booking at the VIP percent instead of its frozen discount.
+   */
+  quoteJson: string | null;
   tierDiscountPercent: number | null;
+  tierDiscountPence: number | null;
   consultationCreditPence: number | null;
   service: { name: string };
   items: BillItemInput[];
@@ -71,6 +82,20 @@ function depositRefundedPence(attempt: BillSource['paymentAttempt']): number {
     .reduce((sum, refund) => sum + (Number.isSafeInteger(refund.amountPence) && refund.amountPence > 0 ? refund.amountPence : 0), 0);
 }
 
+/**
+ * An NHS/student-priced booking's frozen discount on its own line (owner rule
+ * 2026-12-10/11: a tier customer pays the cheaper of the NHS price and the
+ * standard price less the tier discount; pricing/tier-quote.ts priceForTier).
+ * Read only when the recorded quote is NHS: a standard booking's line takes the
+ * percent, so a price staff set later is discounted as a VIP's should be.
+ * Bookings made before 2026-12-11 froze 0 here, as they were quoted.
+ */
+function bookedLineTierDiscountPence(appointment: Pick<BillSource, 'quoteJson' | 'tierDiscountPence'>): number | null {
+  if (parseQuote(appointment.quoteJson)?.priceType !== 'NHS') return null;
+  const pence = appointment.tierDiscountPence;
+  return typeof pence === 'number' && Number.isSafeInteger(pence) && pence > 0 ? pence : 0;
+}
+
 /** computeBill's input for one appointment row (see billSelect). */
 export function loadBillInput(appointment: BillSource): BillInput {
   return {
@@ -80,6 +105,7 @@ export function loadBillInput(appointment: BillSource): BillInput {
       id, kind, label, labelZh, pricePence, durationMin, removedAt,
     })),
     tierDiscountPercent: appointment.tierDiscountPercent,
+    bookedLineTierDiscountPence: bookedLineTierDiscountPence(appointment),
     consultationCreditPence: appointment.consultationCreditPence,
     depositCapturedPence: depositCapturedPence(appointment.paymentAttempt),
     depositRefundedPence: depositRefundedPence(appointment.paymentAttempt),

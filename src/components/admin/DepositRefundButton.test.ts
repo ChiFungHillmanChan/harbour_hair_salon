@@ -125,8 +125,27 @@ test('a refusal is shown and the board refreshed when the server asks; a throw n
   assert.equal(broken.refreshes(), 0);
 });
 
-test('offered only for a confirmed or completed booking with money left to refund', () => {
-  for (const status of ['PENDING', 'CANCELLED']) assert.deepEqual(mount(async () => null, { status }).render(), [], status);
+test('offered whatever the booking status while money is left to refund, never for a hold or a deposit refunded in full', () => {
+  for (const status of ['PENDING', 'CONFIRMED', 'COMPLETED', 'CANCELLED']) {
+    assert.equal(mount(async () => null, { status }).render().filter((node) => node.type === 'button').length, 1, status);
+  }
   assert.deepEqual(mount(async () => null, { deposit: { state: 'HELD', amountPence: 2000 } }).render(), []);
   assert.deepEqual(mount(async () => null, { deposit: { state: 'REFUNDED', amountPence: 2000 } }).render(), []);
+});
+
+test('a cancelled booking whose deposit was kept: the panel says it is goodwill and the booking stays cancelled, in both languages', async () => {
+  const KEPT: DepositView = { state: 'KEPT', amountPence: 2000, refundablePence: 2000 };
+  for (const [locale, open, help, confirm] of [
+    ['en-GB', /^Refund deposit$/, /kept when this booking was cancelled/, /Refund £20\.00 to Mei\? The booking stays cancelled\./],
+    ['zh-HK', /^退還訂金$/, /取消時保留/, /預約仍然取消/],
+  ] as const) {
+    const m = mount(async () => ({ success: true, refunded: true, message: 'ok' }), { locale, status: 'CANCELLED', deposit: KEPT });
+    await (m.button(open).props.onClick as () => void)();
+    const shown = text(m.render());
+    assert.match(shown, help, locale);
+    assert.match(shown, confirm, locale);
+    m.type('deposit-refund-note', 'goodwill');
+    await (m.render().filter((node) => node.type === 'button')[0].props.onClick as () => Promise<void>)();
+    assert.deepEqual(m.asked, [{ appointmentId: 'appt-1', amountPence: 2000, note: 'goodwill', notifyCustomer: true, expectedRefundablePence: 2000 }], locale);
+  }
 });

@@ -12,7 +12,7 @@ import { firstFreeStylist, hasConflict, buildSlotsForWindow, type BookedInterval
 import { loadExternalBusy, toBookedInterval, toSlotAppointment } from './external-busy';
 import { BookingError, SlotUnavailableError, DiscountUnavailableError } from './booking-errors';
 import { quoteForNewBooking } from './pricing/quote-service';
-import { readCustomerTier, tierSnapshot, withTier } from './pricing/tier-quote';
+import { readCustomerTier, tierSnapshot, withTierFrom } from './pricing/tier-quote';
 import { quoteMatches, serializeQuote, type PriceQuote, type QuoteExpectation } from './pricing/quote';
 import { penceToDecimalString } from './pricing/money';
 import type { Locale } from '@/i18n/config';
@@ -402,7 +402,7 @@ type NewBookingInput = {
 async function quoteInTx(tx: Prisma.TransactionClient, data: NewBookingInput) {
   const quoted = await quoteForNewBooking(tx, data.serviceId, 'CUSTOMER');
   const { service } = quoted;
-  const quote = withTier(quoted.quote, await readCustomerTier(tx, data.userId), service);
+  const quote = await withTierFrom(tx, quoted.quote, await readCustomerTier(tx, data.userId), service);
   if (data.expectedQuote !== undefined && !quoteMatches(quote, data.expectedQuote)) throw new PriceChangedError(quote);
   return { service, quote };
 }

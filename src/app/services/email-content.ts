@@ -377,7 +377,8 @@ export function appointmentEmailContent(
       // what was paid and what is left to pay in the salon.
       const paid = depositPaidNote(appointment, locale);
       // A consultation or patch test says its own fee is credited against the treatment.
-      // What the customer pays for it, after any tier discount: a close customer's free consultation credits nothing.
+      // What the customer pays for it, after any tier discount: a consultation a
+      // close customer booked as free (2026-12-10/11 only) credits nothing.
       const paidForConsultation = appointment.price.known ? priceAfterTier(appointment.price, appointment.tierDiscount).amountPence : 0;
       const consultationCredit = appointment.isConsultation && paidForConsultation > 0
         ? [t('confirmation.consultationCredit', { months: CONSULTATION_CREDIT_MONTHS, amount: money(paidForConsultation, locale) })] : [];

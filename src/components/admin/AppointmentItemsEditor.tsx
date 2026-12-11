@@ -330,7 +330,8 @@ export function AppointmentItemsPanel({
 
       <dl className="space-y-1 rounded border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm tabular-nums">
         <BillRow label={t('items.itemsTotal')} value={bill.known ? money(bill.itemsTotalPence) : t('unknown')} />
-        {bill.tierDiscountPence > 0 && <BillRow label={t('items.tierDiscount', { percent: bill.tierDiscountPercent ?? 0 })} value={`−${money(bill.tierDiscountPence)}`} />}
+        {/* No single percent on an NHS/student booking or a legacy close consultation (getAppointmentBillForAdmin). */}
+        {bill.tierDiscountPence > 0 && <BillRow label={bill.tierDiscountPercent === null ? t('items.tierDiscountPlain') : t('items.tierDiscount', { percent: bill.tierDiscountPercent })} value={`−${money(bill.tierDiscountPence)}`} />}
         {bill.creditPence > 0 && <BillRow label={t('items.credit')} value={`−${money(bill.creditPence)}`} />}
         <BillRow label={t('total')} value={bill.known ? money(bill.dueTotalPence) : t('unknown')} strong />
         {bill.depositNetPence > 0 && <BillRow label={t('items.depositPaid')} value={`−${money(bill.depositNetPence)}`} />}

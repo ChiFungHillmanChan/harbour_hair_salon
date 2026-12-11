@@ -9,6 +9,7 @@ import { ContentStatusBadges } from '@/components/admin/ContentStatusBadges';
 import { loadContentStatus } from '@/app/services/admin-content-status';
 import { formatGBP, toPence } from '@/app/services/pricing/money';
 import { HAIR_LENGTH_ORDER, isHairLength } from '@/app/services/pricing/policy';
+import { nhsPricesNotBelowStandard } from '@/app/services/pricing/nhs-price-check';
 import { HTML_LANG } from '@/i18n/config';
 import { getActionT } from '@/i18n/request';
 import { getLocale, getT } from '@/i18n/server';
@@ -91,6 +92,9 @@ export default async function AdminServicesPage() {
   const contentStatus = await loadContentStatus('SERVICE', services.map((s) => s.id));
   const statusLabels = { chineseMissing: tContent('contentStatus.chineseMissing'), draftPending: tContent('contentStatus.draftPending') };
   const money = (pence: number) => formatGBP(pence, HTML_LANG[locale]);
+  // NHS/student options not below their standard pair: flagged beside the price, never blocked (owner 2026-12-11).
+  const nhsProblems = new Map(nhsPricesNotBelowStandard(services.map((s) => ({ ...s, pricePence: toPence(s.price) })))
+    .map((problem) => [problem.nhsId, problem]));
   const averagePence = services.length > 0
     ? Math.round(services.reduce((sum, s) => sum + toPence(s.price), 0) / services.length)
     : 0;
@@ -211,6 +215,11 @@ export default async function AdminServicesPage() {
                             )}
                             {service.priceNature === 'SUBJECT_TO_CONSULTATION' && (
                               <p className="text-[11px] text-zinc-500 mt-0.5">{tp('subjectToConsultation')}</p>
+                            )}
+                            {nhsProblems.has(service.id) && (
+                              <p className="text-[11px] text-amber-800 mt-0.5" role="note">
+                                {t('servicesList.nhsNotBelowStandard', { amount: money(nhsProblems.get(service.id)!.standardPence) })}
+                              </p>
                             )}
                           </td>
                           <td data-label={t('servicesList.columns.duration')} className="px-4 py-3 text-right text-sm text-zinc-600">
