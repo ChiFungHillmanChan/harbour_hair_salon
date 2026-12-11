@@ -102,6 +102,45 @@ test('VIP 1 takes 10% and VIP 2 20% of the positive lines, half a penny rounded 
   assert.equal(bill({ tierDiscountPercent: 0 }).tierDiscountPence, 0);
 });
 
+test('a legacy close-customer 100% applies only to the booked line, never to lines staff add (owner 2026-12-11)', () => {
+  // Bookings made 2026-12-10/11 froze 100 on a close customer's consultation.
+  // The customer was told that line was free; a £120 colour staff add later
+  // is charged in full, not swallowed by the stored 100.
+  const consultation = bill({
+    priceAtBookingPence: 2000,
+    tierDiscountPercent: 100,
+    items: [item({ id: 'c', kind: 'ADDED', label: 'Full colour', pricePence: 12000 })],
+  });
+  assert.equal(consultation.itemsTotalPence, 14000);
+  assert.equal(consultation.tierDiscountPence, 2000, 'only the £20 consultation');
+  assert.equal(consultation.dueTotalPence, 12000);
+  // A real BOOKED row (staff edited the bill) is the booked line too; custom lines are charged.
+  const edited = bill({
+    priceAtBookingPence: 2000,
+    tierDiscountPercent: 100,
+    items: [
+      item({ id: 'b', kind: 'BOOKED', pricePence: 2000 }),
+      item({ id: 'x', kind: 'CUSTOM', label: 'Toner', pricePence: 1500 }),
+    ],
+  });
+  assert.equal(edited.tierDiscountPence, 2000);
+  assert.equal(edited.dueTotalPence, 1500);
+  // Alone, it stays what the customer was told: nothing to pay.
+  assert.equal(bill({ priceAtBookingPence: 2000, tierDiscountPercent: 100 }).dueTotalPence, 0);
+  // Anything above 100 is read as 100 on the booked line, never as more.
+  assert.equal(bill({ priceAtBookingPence: 2000, tierDiscountPercent: 150 }).tierDiscountPence, 2000);
+});
+
+test('a close customer\'s booking (0%) is charged in full, staff lines included', () => {
+  const result = bill({
+    priceAtBookingPence: 2000,
+    tierDiscountPercent: 0,
+    items: [item({ id: 'c', kind: 'ADDED', pricePence: 12000 })],
+  });
+  assert.equal(result.tierDiscountPence, 0);
+  assert.equal(result.dueTotalPence, 14000);
+});
+
 test('the consultation credit is capped so the total never goes below 0', () => {
   assert.equal(bill({ consultationCreditPence: 1000 }).creditPence, 1000);
   assert.equal(bill({ consultationCreditPence: 1000 }).dueTotalPence, 3500);

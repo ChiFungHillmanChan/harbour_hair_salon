@@ -38,13 +38,17 @@ export type PriceQuote = {
 /** A customer tier applied to one quote (lib/customer-tier.ts, owner decisions 2026-12-10). */
 export type TierPricing = {
   tier: CustomerTier;
-  /** 0, 10 or 20; 100 for a close customer's consultation or patch test. */
+  /**
+   * 0, 10 or 20. Quotes stored 2026-12-10/11 may hold 100 for a close
+   * customer's consultation or patch test (then priced free; owner 2026-12-11:
+   * no longer — CLOSE waives only the deposit).
+   */
   percent: number;
   /** percent of amountPence, half a penny up (services/appointment-bill.ts). */
   discountPence: Pence;
   /** amountPence less the discount: what the deposit is worked out from. */
   payablePence: Pence;
-  /** CLOSE: no deposit, so no card step. */
+  /** CLOSE: no deposit, so no card step. The price itself is unchanged (owner 2026-12-11). */
   waivesDeposit: boolean;
 };
 

@@ -64,13 +64,15 @@ for (const stylistId of ['funky', ANY_STYLIST_ID]) {
   });
 }
 
-test('CLOSE: a consultation or patch test is free (100%), recorded on the booking', async () => {
+test('CLOSE: a consultation or patch test keeps its normal price (owner 2026-12-11: not free, just no booking fee)', async () => {
   for (const flag of ['isConsultation', 'isPatchTest'] as const) {
     const f = fixture({ deposits: DEPOSITS, customerTier: 'CLOSE' });
     f.liveService[flag] = true;
     assert.deepEqual(await f.actions.submitBooking(request('CLOSE')), { success: true });
     const [row] = f.rows;
-    assert.deepEqual([row.priceAtBooking, row.tierAtBooking, row.tierDiscountPercent, row.tierDiscountPence], ['100.00', 'CLOSE', 100, 10000]);
+    assert.deepEqual([row.priceAtBooking, row.tierAtBooking, row.tierDiscountPercent, row.tierDiscountPence], ['100.00', 'CLOSE', 0, 0]);
+    assert.deepEqual(f.attempts, [], 'still no deposit and no Square call');
+    assert.equal(row.status, 'PENDING', 'still waits for staff');
   }
 });
 

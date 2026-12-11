@@ -508,11 +508,11 @@ test('an admin booking for a VIP customer records the tier discount automaticall
   assert.deepEqual([created[0].tierAtBooking, created[0].tierDiscountPercent, created[0].tierDiscountPence], ['NONE', 0, 0]);
 });
 
-test('an admin booking of a consultation for a close customer is free', async () => {
+test('an admin booking of a consultation for a close customer keeps its normal price (owner 2026-12-11)', async () => {
   const { actions, created } = fixture({ existingUser: { id: 'user-9', email: 'close@example.test', name: 'Cleo', role: 'USER', customerTier: 'CLOSE' } });
   const consultation = await actions.createAppointmentByAdmin(newBooking({ customer: { kind: 'existing', userId: 'user-9' }, serviceId: 'service-consult', expectedQuote: shownPrice('service-consult', 2000) }));
   assert.equal(consultation.success, true);
-  assert.deepEqual([created[0].priceAtBooking, created[0].tierAtBooking, created[0].tierDiscountPercent, created[0].tierDiscountPence], ['20.00', 'CLOSE', 100, 2000]);
+  assert.deepEqual([created[0].priceAtBooking, created[0].tierAtBooking, created[0].tierDiscountPercent, created[0].tierDiscountPence], ['20.00', 'CLOSE', 0, 0]);
 });
 
 test('changing the service of a booking re-prices it at the tier it was booked at, never today\'s', async () => {

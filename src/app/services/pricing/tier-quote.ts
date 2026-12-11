@@ -1,5 +1,5 @@
 import type { Prisma } from '@prisma/client';
-import { isCustomerTier, tierDiscountPercentFor, tierWaivesPayment, type CustomerTier } from '@/app/lib/customer-tier';
+import { isCustomerTier, tierDiscountPercentFor, tierWaivesDeposit, type CustomerTier } from '@/app/lib/customer-tier';
 import { computeBill } from '../appointment-bill';
 import type { PriceQuote, TierPricing } from './quote';
 import { quoteForNewBooking, type QuotableServiceRow } from './quote-service';
@@ -15,12 +15,13 @@ export type TierServiceKind = { isConsultation: boolean; isPatchTest: boolean };
 
 /**
  * The tier's percent off this service at this price type. VIP1/VIP2 take
- * 10%/20% but never on the NHS/student price (Q1.1). A close customer pays
- * nothing for a consultation or patch test (100) and the normal price for a
- * treatment (Q1.2: staff lower it by hand on the bill).
+ * 10%/20% but never on the NHS/student price (Q1.1). A close customer takes 0
+ * on everything, a consultation or patch test included: "it is not free, it is
+ * just no booking fee" (owner 2026-12-11). Until then a close customer's
+ * consultation took 100, and computeBill applied that 100 to every line staff
+ * added; bookings that froze it are handled there.
  */
-export function tierPercentForService(tier: CustomerTier, service: TierServiceKind, priceType: string | null | undefined): number {
-  if (tierWaivesPayment(tier) && (service.isConsultation || service.isPatchTest)) return 100;
+export function tierPercentForService(tier: CustomerTier, _service: TierServiceKind, priceType: string | null | undefined): number {
   return tierDiscountPercentFor(tier, priceType);
 }
 
@@ -41,7 +42,7 @@ export function priceForTier(quote: Pick<PriceQuote, 'amountPence' | 'priceType'
     depositRefundedPence: 0,
     salonPayments: [],
   });
-  return { tier, percent, discountPence: tierDiscountPence, payablePence: quote.amountPence - tierDiscountPence, waivesDeposit: tierWaivesPayment(tier) };
+  return { tier, percent, discountPence: tierDiscountPence, payablePence: quote.amountPence - tierDiscountPence, waivesDeposit: tierWaivesDeposit(tier) };
 }
 
 /** The quote with its tier block. amountPence stays the list price (priceAtBooking). */

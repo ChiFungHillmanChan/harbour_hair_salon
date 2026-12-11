@@ -8,8 +8,8 @@ import { depositForQuote } from '../deposit-quote';
 
 // Customer tiers on a new booking's quote (owner decisions 2026-12-10, plan §1):
 // VIP1 −10%, VIP2 −20%, never on top of the NHS/student price; CLOSE pays no
-// deposit and nothing for a consultation or patch test, the treatment itself at
-// its normal price.
+// deposit and every service at its normal price — consultations and patch tests
+// included (owner 2026-12-11: "it is not free, it is just no booking fee").
 
 const row = (overrides: Partial<QuotableService> = {}): QuotableService => ({
   id: 'cut', price: '45.00', duration: 60, offeringId: null, hairLength: null, priceType: 'STANDARD', priceVersion: 4,
@@ -25,8 +25,9 @@ test('the percent per tier × NHS × consultation / patch test', () => {
     NONE: { standard: 0, nhs: 0, consultation: 0, patchTest: 0 },
     VIP1: { standard: 10, nhs: 0, consultation: 10, patchTest: 10 },
     VIP2: { standard: 20, nhs: 0, consultation: 20, patchTest: 20 },
-    // Close customers: no automatic discount on a treatment (Q1.2), free consultation and patch test.
-    CLOSE: { standard: 0, nhs: 0, consultation: 100, patchTest: 100 },
+    // Close customers: no automatic discount on anything, consultations and
+    // patch tests included (owner 2026-12-11): only the deposit is waived.
+    CLOSE: { standard: 0, nhs: 0, consultation: 0, patchTest: 0 },
   };
   for (const tier of CUSTOMER_TIERS) {
     assert.equal(tierPercentForService(tier, TREATMENT, 'STANDARD'), expected[tier].standard, `${tier} standard`);
@@ -34,8 +35,7 @@ test('the percent per tier × NHS × consultation / patch test', () => {
     assert.equal(tierPercentForService(tier, CONSULTATION, 'STANDARD'), expected[tier].consultation, `${tier} consultation`);
     assert.equal(tierPercentForService(tier, PATCH_TEST, 'STANDARD'), expected[tier].patchTest, `${tier} patch test`);
   }
-  // A close customer's consultation is free whatever its price type.
-  assert.equal(tierPercentForService('CLOSE', CONSULTATION, 'NHS'), 100);
+  assert.equal(tierPercentForService('CLOSE', CONSULTATION, 'NHS'), 0);
 });
 
 test('the discount in pence is computeBill\'s (half a penny up), and the deposit is worked out from the price after it', () => {
@@ -63,10 +63,11 @@ test('NHS-priced options take no tier discount; NONE is an explicit zero', () =>
   assert.deepEqual(priceForTier(buildQuote(row()), 'NONE', TREATMENT), { tier: 'NONE', percent: 0, discountPence: 0, payablePence: 4500, waivesDeposit: false });
 });
 
-test('a close customer waives the deposit on everything, and pays nothing for a consultation or patch test', () => {
+test('a close customer waives the deposit on everything and pays the normal price for everything, consultation and patch test included', () => {
   assert.deepEqual(priceForTier(buildQuote(row()), 'CLOSE', TREATMENT), { tier: 'CLOSE', percent: 0, discountPence: 0, payablePence: 4500, waivesDeposit: true });
-  assert.deepEqual(priceForTier(buildQuote(row({ price: '20.00' })), 'CLOSE', CONSULTATION), { tier: 'CLOSE', percent: 100, discountPence: 2000, payablePence: 0, waivesDeposit: true });
-  assert.deepEqual(priceForTier(buildQuote(row({ price: '10.00' })), 'CLOSE', PATCH_TEST), { tier: 'CLOSE', percent: 100, discountPence: 1000, payablePence: 0, waivesDeposit: true });
+  // Not free (owner 2026-12-11): paid in the salon, only the booking fee (deposit) is waived.
+  assert.deepEqual(priceForTier(buildQuote(row({ price: '20.00' })), 'CLOSE', CONSULTATION), { tier: 'CLOSE', percent: 0, discountPence: 0, payablePence: 2000, waivesDeposit: true });
+  assert.deepEqual(priceForTier(buildQuote(row({ price: '10.00' })), 'CLOSE', PATCH_TEST), { tier: 'CLOSE', percent: 0, discountPence: 0, payablePence: 1000, waivesDeposit: true });
   // waived: the deposit is 0 whatever the policy says, even a fixed override.
   const waived = depositForQuote({ quoteAmountPence: 4500, settings: { depositsEnabled: true, depositPercent: 50, depositMinimumServicePence: 0 }, overridePence: 1500, waived: true });
   assert.deepEqual([waived.depositPence, waived.remainderPence], [0, 4500]);
@@ -116,5 +117,6 @@ test('quoteForCustomer prices the service and applies the customer\'s own tier f
   const { quote } = await quoteForCustomer(db as never, 'cut', 'user-7');
   assert.deepEqual(reads, ['service', 'user:user-7']);
   assert.equal(quote.amountPence, 4500);
-  assert.deepEqual(quote.tier, { tier: 'CLOSE', percent: 100, discountPence: 4500, payablePence: 0, waivesDeposit: true });
+  // A close customer's consultation keeps its price; only the deposit is waived.
+  assert.deepEqual(quote.tier, { tier: 'CLOSE', percent: 0, discountPence: 0, payablePence: 4500, waivesDeposit: true });
 });

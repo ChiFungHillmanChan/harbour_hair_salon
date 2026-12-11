@@ -5,7 +5,7 @@ import {
   TIER_DISCOUNT_PERCENT,
   isCustomerTier,
   tierDiscountPercentFor,
-  tierWaivesPayment,
+  tierWaivesDeposit,
 } from './customer-tier';
 
 test('the four tiers, in order, and nothing else is a tier', () => {
@@ -30,6 +30,6 @@ test('VIP never stacks with the NHS/student price', () => {
 });
 
 test('only CLOSE waives payment (no deposit, no consultation fee)', () => {
-  assert.equal(tierWaivesPayment('CLOSE'), true);
-  for (const tier of ['NONE', 'VIP1', 'VIP2'] as const) assert.equal(tierWaivesPayment(tier), false);
+  assert.equal(tierWaivesDeposit('CLOSE'), true);
+  for (const tier of ['NONE', 'VIP1', 'VIP2'] as const) assert.equal(tierWaivesDeposit(tier), false);
 });
