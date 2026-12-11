@@ -148,6 +148,24 @@ async function main() {
     assert.ok(await db.auditEvent.count({ where: { targetId: periodId } }) >= 3);
     console.log(`PASS: six-booking cap race; inactive stylist rejected; payroll10employees bulk reads=${payrollReadQueries.length}, finalize/recompute/adjust race and snapshot rollback.`);
 
+    // Review 2026-12-11 #6: two staff recording the same £45 for a £45 bill at
+    // once. What is left to pay is read in the Serializable transaction that
+    // inserts, so one commits and the other (retried) is refused.
+    const billed = await db.appointment.create({ data: {
+      id: 'verify-salon-payment', userId: user.id, stylistId: stylist.id, serviceId: service.id,
+      date: future(30), status: 'CONFIRMED', priceAtBooking: 45, durationAtBooking: 60,
+    } });
+    const salonPayments = loadServerModule<typeof import('../src/app/actions/admin-salon-payments')>('src/app/actions/admin-salon-payments.ts', {
+      '@/app/lib/session': { verifySession: async () => ({ userId: user.id, role: 'ADMIN' }) },
+      '@/app/services/booking-service': booking,
+      '@/i18n/request': { getActionLocale: async () => 'en-GB' },
+      'next/cache': { revalidatePath: () => undefined },
+    });
+    const racedPayments = await Promise.all(Array.from({ length: 2 }, () => salonPayments.recordSalonPayment({ appointmentId: billed.id, amountPence: 4500, method: 'CASH', expectedLeftToPayPence: 4500 })));
+    assert.equal(racedPayments.filter((result) => result.success).length, 1, `Exactly one of two racing £45 payments commits: ${JSON.stringify(racedPayments)}`);
+    assert.equal(await db.appointmentPayment.count({ where: { appointmentId: billed.id } }), 1, 'The bill is never overpaid by a race');
+    console.log('PASS: real PostgreSQL salon payments never exceed what is left to pay under a concurrent double entry.');
+
     await db.appointment.create({ data: {
       id: 'verify-london-boundary', userId: user.id, stylistId: stylist.id, serviceId: service.id,
       date: new Date('2061-08-31T23:00:00Z'), status: 'COMPLETED', priceAtBooking: 80, durationAtBooking: 60,
@@ -181,6 +199,7 @@ async function main() {
   } finally {
     if (fixturesStarted) {
     await db.auditEvent.deleteMany({ where: { actorUserId: 'verify-user' } });
+    await db.appointmentPayment.deleteMany({ where: { takenById: 'verify-user' } });
     await db.payrollLine.deleteMany({ where: { employeeId: { startsWith: 'verify-employee-' } } });
     await db.payrollPeriod.deleteMany({ where: { year: 2026, month: 9 } });
     await db.timeEntry.deleteMany({ where: { employeeId: { startsWith: 'verify-employee-' } } });
